@@ -1,0 +1,13 @@
+[Unit]
+Description=Whenever Docker starts, stop a workspace primary that DNS no longer points at (scripts/standby.sh guard)
+Wants=network-online.target
+After=network-online.target docker.service tailscaled.service
+
+[Service]
+Type=oneshot
+ExecStart=@PLATFORM@/scripts/standby.sh guard
+TimeoutStartSec=10min
+
+[Install]
+# Every Docker start, not only at boot.
+WantedBy=multi-user.target docker.service

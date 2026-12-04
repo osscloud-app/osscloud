@@ -1,0 +1,70 @@
+# Front door for every workspace (stack) on this server.
+#
+# The only container that publishes 80/443. It terminates TLS for each
+# workspace (one wildcard certificate per workspace: Cloudflare DNS
+# challenge in production, Caddy's local CA for *.localhost) and forwards the
+# request, with the visitor's real address in X-Forwarded-For, to that
+# workspace's own Caddy over the workspace's Docker network.
+#
+# Which workspaces exist is listed in edge/workspaces.list (one line each,
+# not in git). scripts/edge-sync.sh turns it into edge/caddy/sites/*.caddy
+# and edge/workspaces.yaml (the extra networks), then applies it:
+#
+#   scripts/edge-sync.sh
+#
+# Settings: edge/.env (ACME_EMAIL, CLOUDFLARE_API_TOKEN), not in git.
+name: edge
+
+services:
+  caddy:
+    build:
+      context: .
+      args:
+        CADDY_VERSION: ${EDGE_CADDY_VERSION:-2.11.9}
+        CADDY_DNS_CLOUDFLARE_VERSION: ${CADDY_DNS_CLOUDFLARE_VERSION:-v0.2.4}
+        REPLACE_RESPONSE_VERSION: ${REPLACE_RESPONSE_VERSION:-v0.0.0-20250618171559-80962887e4c6}
+    image: oss-edge-caddy:${EDGE_CADDY_VERSION:-2.11.9}-cloudflare-${CADDY_DNS_CLOUDFLARE_VERSION:-v0.2.4}-where
+    restart: unless-stopped
+    mem_limit: 256m
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:-}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+    volumes:
+      # The directory, not the file, so replaced files are picked up.
+      - ./caddy:/etc/caddy:ro
+      # The hub's static files (served when HUB_HOST is set).
+      - ../hub:/srv/hub:ro
+      # where.js, added to app pages shown in the launcher.
+      - ./oss:/srv/oss:ro
+      # Extra static sites (edge/caddy/extra/*.caddy).
+      - ./www:/srv/www:ro
+      - data:/data
+      - config:/config
+    networks:
+      # Published ports land here: Caddy's default gateway (gw_priority), and
+      # the only network with IPv6, so Docker forwards IPv6 straight to
+      # Caddy (ip6tables) and the visitor's address is kept.
+      edge:
+        gw_priority: 1
+      # Plus one network per workspace: see edge/workspaces.yaml.
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  edge:
+    enable_ipv6: true
+
+volumes:
+  data:
+  config:

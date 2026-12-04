@@ -1,0 +1,49 @@
+# Booking: cal.diy (MIT). Profile: booking.
+#
+# Built from a pinned upstream commit (CALCOM_IMAGE and CALDIY_COMMIT in
+# versions.env). Caddy gates every staff path behind Authentik
+# (caddy/Caddyfile).
+
+services:
+  calcom:
+    image: ${CALCOM_IMAGE:?set CALCOM_IMAGE in versions.env}
+    # amd64 image; arm64 hosts run it under emulation.
+    platform: linux/amd64
+    profiles: [booking]
+    restart: unless-stopped
+    # On arm64 it needs an emulator that runs it to completion (QEMU exits after start).
+    # 2 GB, with a 1.5 GB Node heap.
+    mem_limit: 2g
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      NODE_OPTIONS: --max-old-space-size=1536
+      DATABASE_URL: postgresql://calcom:${CALCOM_DB_PASSWORD}@postgres:5432/calcom
+      DATABASE_DIRECT_URL: postgresql://calcom:${CALCOM_DB_PASSWORD}@postgres:5432/calcom
+      DATABASE_HOST: postgres:5432   # used by the image's wait-for-it.sh at start
+      NEXT_PUBLIC_WEBAPP_URL: https://${BOOK_HOST}
+      NEXTAUTH_URL: https://${BOOK_HOST}/api/auth
+      NEXTAUTH_SECRET: ${CALCOM_NEXTAUTH_SECRET}
+      CALENDSO_ENCRYPTION_KEY: ${CALCOM_ENCRYPTION_KEY}
+      NEXT_PUBLIC_LICENSE_CONSENT: agree
+      CALCOM_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_TELEMETRY_KEY: ""
+      EMAIL_FROM: ${SMTP_FROM}
+      EMAIL_FROM_NAME: ${SMTP_FROM_NAME}
+      EMAIL_SERVER_HOST: ${SMTP_HOST}
+      EMAIL_SERVER_PORT: ${SMTP_PORT}
+      EMAIL_SERVER_USER: ${SMTP_USER}
+      EMAIL_SERVER_PASSWORD: ${SMTP_PASSWORD}
+      # Customers get <JOIN_LINK_BASE>/<booking> in place of the meeting link;
+      # Caddy sends it to the booking's current meeting. Empty: off.
+      JOIN_LINK_BASE: ${JOIN_LINK_BASE:-}
+      # Bearer secret for POST /api/bookings/change-owner (internal callers
+      # only: Caddy refuses it on the public host). Empty: off.
+      BOOKING_OWNER_API_SECRET: ${BOOKING_OWNER_API_SECRET:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/version >/dev/null 2>&1 || curl -fsS http://localhost:3000/api/version >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 180s

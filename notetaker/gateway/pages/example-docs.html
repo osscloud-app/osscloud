@@ -1,0 +1,90 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Example Co Notetaker: How to use it with Zoom</title><!--STYLE--></head><body><main>
+<h1>Example Co Notetaker with Zoom</h1>
+<p class="meta">How to add, use and remove the app · For Example Co staff</p>
+
+<p>Example Co Notetaker records meetings for Example Co staff. It joins a meeting as a visible participant named “Example Co Notetaker” and records it once the host allows it. After the meeting it makes a transcript, and a summary with action items and topic chapters, and puts them in Example Co's workspace with the recording. Only Example Co staff can use it.</p>
+
+<h2>Before you start</h2>
+<ul>
+  <li>A Example Co workspace account with <b>Notetaker</b> turned on. Ask your Example Co administrator if you don't see the Notetaker tile in the launcher.</li>
+  <li>A Zoom account you host meetings from.</li>
+</ul>
+
+<h2>Adding the app (connect Zoom, once)</h2>
+<ol>
+  <li>Sign in to Example Co's workspace and open <b>Notetaker</b> in the launcher.</li>
+  <li>Click the gear (<b>Settings</b>). Under <b>Zoom</b>, click <b>Connect Zoom</b>. Zoom opens in a new tab.</li>
+  <li>Sign in to Zoom if it asks.</li>
+  <li>Zoom shows what the app may do: see your name and email address, and join meetings on your behalf. Click <b>Allow</b>.</li>
+  <li>The tab says <b>“Zoom is connected”</b>. Close it. Settings now shows <b>Connected</b>.</li>
+</ol>
+
+<h2>Using it</h2>
+<h3>Send it to a meeting</h3>
+<ol>
+  <li>Join your Zoom meeting first. The notetaker can join only while you are in the meeting.</li>
+  <li>In Notetaker (the <b>Meetings</b> page), click <b>+ Send notetaker</b> and paste the meeting's link. If the meeting is with a client, pick them under <b>With</b>; the meeting is then added to their record in Example Co's CRM.</li>
+  <li>Click <b>Send</b>. It joins within about a minute.</li>
+  <li>Zoom asks the host whether the notetaker may record. Click <b>Allow</b>. (If you miss it: <b>Participants</b> → hover over the notetaker → <b>More</b> → <b>Allow to record</b>.)</li>
+  <li>Tell the other participants that the meeting is being recorded.</li>
+</ol>
+<h3>Booked meetings</h3>
+<p>When a client books a meeting with you through Example Co's booking page and its location is Zoom, the notetaker joins automatically a minute before it starts. You can skip a meeting under <b>Now and coming up</b>, or turn this off in Settings.</p>
+<h3>After the meeting</h3>
+<p>The notetaker leaves when the meeting ends, or when you click <b>Stop</b>. A minute later the meeting appears on the <b>Meetings</b> page. Then:</p>
+<ol>
+  <li><b>Transcript.</b> Example Co's own server turns the recording's audio into text, with each line labelled with the speaker's name. It's usually ready a couple of minutes after the meeting, plus about 4 minutes for every 10 minutes of talking. The audio never leaves the server.</li>
+  <li><b>Summary.</b> The transcript's text (not the recording) is sent to Anthropic's Claude, which writes a short overview, key points, action items with who agreed to them, and topic chapters.</li>
+  <li><b>Email to you.</b> You get the recap by email, with links to each chapter.</li>
+  <li><b>CRM.</b> If the meeting is with a client, the summary, action items and chapters are added to the note on their record.</li>
+</ol>
+<h3>The meeting page</h3>
+<p>Click a meeting on the <b>Meetings</b> page (or the link in the email or CRM note). It shows:</p>
+<ul>
+  <li>the video, which stays at the top while you read;</li>
+  <li>the summary: the meeting's purpose, key takeaways, topics and next steps. Click any line to play the moment it was said;</li>
+  <li>action items, each with its time and owner;</li>
+  <li>the transcript, which follows the video, with a search box;</li>
+  <li><b>Download</b> for the video file;</li>
+  <li><b>Share</b> (if you sent the notetaker): a link for people outside Example Co, see below;</li>
+  <li><b>Delete</b> (if you sent the notetaker): deletes the recording, transcript and summary for good, and its CRM note unless you untick that.</li>
+</ul>
+<p>The search box on the <b>Meetings</b> page looks through the transcripts of all your meetings (and, under <b>Team meetings</b>, those filed on a client).</p>
+<h3>Sending the recap to participants</h3>
+<p>On the meeting page, click <b>Send to participants</b>. Nothing is sent to participants until you do this.</p>
+<ol>
+  <li>Check the recipients. The booking's guests and the client are filled in; add anyone else who was in the meeting.</li>
+  <li>Read the subject and message, and correct anything the AI got wrong.</li>
+  <li>Keep <b>Include a link to the recording</b> ticked to let them watch it. If sharing is off, this turns on a link for only the people you send it to, for 30 days: they open it with a one-time code sent to their email. Untick it to send the recap without the recording.</li>
+  <li>Click <b>Send</b>. Each person gets their own email from “<i>your name</i> via Example Co”, and replies come to you.</li>
+</ol>
+
+<h3>Sharing the recording with participants</h3>
+<p>People outside Example Co can't open the meeting page. To let participants watch the recording, include the link when you send the recap (above), or click <b>Share</b> on the meeting page for more choices. Nothing is shared until you do one of these.</p>
+<ol>
+  <li>Choose who can watch: <b>anyone with the link</b>, or <b>only people you invite</b>. Invited people type their email address on the link's page and get a one-time code by email.</li>
+  <li>Choose how long the link works: 7, 30 (the default) or 90 days.</li>
+  <li>Click <b>Turn on sharing</b>, then copy the link. People you send the recap to with the link are invited too.</li>
+</ol>
+<p>The link shows only this meeting's video, summary and transcript. <b>Opened by</b> lists when the link was opened, and by whom for invite-only links. Click <b>Turn off sharing</b> to stop it at once, for anyone watching too. Deleting the meeting also ends the link.</p>
+
+<h2>Removing the app</h2>
+<ul>
+  <li><b>From Example Co:</b> in Notetaker → Settings, click <b>Disconnect Zoom</b>. The stored Zoom tokens are deleted.</li>
+  <li><b>From Zoom:</b> sign in at zoom.us, go to <b>Manage → Added Apps</b> (or the Zoom App Marketplace → <b>Manage</b> → <b>Added Apps</b>), find <b>Example Co Notetaker</b> and click <b>Remove</b>. Zoom then revokes the app's access.</li>
+</ul>
+<p>Removing the app stops the notetaker from joining your Zoom meetings. Recordings, transcripts and summaries already made stay in Example Co's workspace; to have them deleted, email <a href="mailto:privacy@example.com">privacy@example.com</a> (see the <a href="privacy">Privacy notice</a>).</p>
+
+<h2>Troubleshooting</h2>
+<ul>
+  <li><b>“Connect your Zoom account first”:</b> do the steps under <i>Adding the app</i>, then send it again.</li>
+  <li><b>The notetaker never appears:</b> make sure you joined with the same Zoom account you connected, and stay in the meeting.</li>
+  <li><b>“Recording was not allowed”:</b> the host declined Zoom's prompt. Send it again and click <b>Allow</b>.</li>
+  <li><b>“Could not record”:</b> the reason is shown under the meeting, with what to do. For example, while the Zoom app is unpublished, it can only join meetings hosted from Example Co's own Zoom account.</li>
+  <li><b>“Transcribing…” for a long time:</b> long meetings take a while. If there's no transcript after a few hours, the recording is still there; ask for help on the <a href="support">Support</a> page.</li>
+  <li><b>The summary has a mistake:</b> it is written by AI from the transcript. Correct it before sending the recap; the recording is the record.</li>
+</ul>
+<p>More help: <a href="support">Support</a>.</p>
+<footer>Example Co Notetaker · <a href="support">Support</a> · <a href="privacy">Privacy notice</a> · <a href="terms">Terms of use</a></footer>
+</main></body></html>

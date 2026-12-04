@@ -1,0 +1,148 @@
+/* Hub: the platform's shell around every workspace. Colours, radius and font
+   come from tokens.css (a copy of launcher/tokens.css, kept
+   identical by CI). It has no brand of its own: it shows the default tokens
+   and each workspace's own logo. */
+:root {
+  --bg: var(--oss-bg);
+  --col: var(--oss-surface-2);
+  --line: var(--oss-line);
+  --text: var(--oss-ink);
+  --muted: var(--oss-ink-3);
+  --accent: var(--oss-primary);
+  --err: var(--oss-bad);
+  --hover: color-mix(in srgb, var(--oss-ink) 8%, transparent);
+  --soft: color-mix(in srgb, var(--oss-ink) 5%, transparent);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+/* Skip links: off screen until a keyboard user tabs to them. */
+.skip { position: fixed; z-index: 30; top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); }
+.skip ul {
+  list-style: none; margin: 0; padding: 6px; display: flex; flex-direction: column; gap: 2px;
+  background: #111827; border: 1px solid rgb(255 255 255 / .2); border-radius: 12px; box-shadow: 0 12px 30px rgb(0 0 0 / .45);
+}
+.skip a { display: block; padding: 8px 12px; border-radius: 8px; color: #fff; text-decoration: none; font-weight: 600; font-size: 14px; white-space: nowrap; }
+.skip a:hover, .skip a:focus-visible { background: rgb(255 255 255 / .16); outline: 2px solid var(--accent); outline-offset: -2px; }
+.skip .skip-tip { margin-top: 2px; padding: 6px 12px 4px; border-top: 1px solid rgb(255 255 255 / .12); color: rgb(255 255 255 / .75); font-size: 12px; white-space: nowrap; }
+.skip:not(:focus-within) {
+  width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.45 var(--oss-font);
+  overflow: hidden;
+}
+
+/* Workspace badges (corner switcher, manage list) */
+.ws {
+  width: 42px; height: 42px; display: grid; place-items: center; flex: none;
+  border: 0; border-radius: 13px; color: #fff; cursor: pointer;
+  font: 750 13px/1 var(--oss-font); letter-spacing: .02em;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .22);
+}
+.ws:focus-visible, .citem:focus-visible { outline: 2px solid var(--oss-focus); outline-offset: 3px; }
+.ws.mini { width: 30px; height: 30px; border-radius: 9px; font-size: 11px; cursor: inherit; }
+/* A workspace icon instead of letters, on white. */
+.ws.has-icon { background: #fff; padding: 3px; overflow: hidden; }
+.ws.has-icon img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.ws.plus { background: var(--hover); color: var(--text); font-size: 16px; font-weight: 500; }
+
+/* Corner switcher: only while a workspace shows its sign-in page (no rail). */
+.corner { position: fixed; z-index: 5; left: calc(16px + env(safe-area-inset-left)); bottom: calc(16px + env(safe-area-inset-bottom)); }
+.cmenu { position: absolute; bottom: 52px; left: 0; min-width: 260px; padding: 6px; border-radius: var(--oss-radius-lg);
+  background: var(--oss-surface); border: 1px solid var(--line); box-shadow: 0 16px 40px rgb(0 0 0 / .25);
+  display: flex; flex-direction: column; }
+.citem { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 0; border-radius: 9px;
+  background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.citem:hover { background: var(--hover); }
+.citem[aria-current="true"] { background: var(--soft); }
+.citem .txt { display: grid; min-width: 0; }
+.citem small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#corner-list:not(:empty) { padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; }
+
+/* Workspace frames */
+.stage { position: relative; flex: 1; min-width: 0; }
+.frames, .frames iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+/* The (empty) frames layer sits above the welcome card: taps go through it. */
+.frames { pointer-events: none; }
+.frames iframe { background: var(--bg); pointer-events: auto; }
+
+/* Welcome (no workspaces yet) */
+.welcome { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; overflow: auto;
+  background: radial-gradient(1200px 600px at 70% -10%, color-mix(in srgb, var(--oss-primary) 22%, transparent) 0%, transparent 60%), var(--bg); }
+.card { width: min(420px, 100%); padding: 32px 28px; border-radius: var(--oss-radius-xl);
+  background: var(--oss-surface); border: 1px solid var(--line); text-align: center; }
+.card img { border-radius: 14px; }
+.card h1 { margin: 14px 0 6px; font-size: 24px; }
+.card > p { margin: 0 0 22px; color: var(--muted); }
+
+/* Add form (welcome card and dialog) */
+.add-form { display: grid; gap: 8px; text-align: left; }
+.add-form label { font-size: 13px; color: var(--muted); }
+.addr { display: flex; align-items: center; border-radius: var(--oss-radius); background: var(--bg);
+  border: 1px solid var(--line); padding: 0 12px; }
+.addr:focus-within { border-color: var(--oss-focus); }
+.addr input { flex: 1; min-width: 0; padding: 11px 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 16px; text-align: right; }
+.addr .suffix { color: var(--muted); white-space: nowrap; }
+.err { margin: 0; color: var(--err); font-size: 13px; }
+.primary { margin-top: 6px; padding: 11px 16px; border: 0; border-radius: var(--oss-radius); background: var(--accent);
+  color: var(--oss-on-primary); font: 600 15px/1 var(--oss-font); cursor: pointer; }
+.primary:hover { background: var(--oss-primary-hover); }
+.primary:disabled { opacity: .6; cursor: progress; }
+
+/* Dialog */
+.sheet { width: min(420px, calc(100vw - 32px)); padding: 24px; border-radius: var(--oss-radius-lg);
+  border: 1px solid var(--line); background: var(--oss-surface); color: var(--text); }
+.sheet::backdrop { background: var(--oss-scrim); }
+.sheet h2 { margin: 0 0 16px; font-size: 19px; }
+.sheet h3 { margin: 22px 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.x-form { position: absolute; right: 10px; top: 8px; margin: 0; }
+.x { width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 22px; cursor: pointer; }
+.x:hover { background: var(--hover); color: var(--text); }
+.manage { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.manage li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--oss-radius); background: var(--soft); }
+.manage .who { flex: 1; min-width: 0; display: grid; }
+.manage .who small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.manage .rm { border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; padding: 6px 8px; border-radius: 8px; }
+.manage .rm:hover { color: var(--err); background: var(--hover); }
+.hint { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+/* Numbered steps (notifications dialog) */
+.manage.steps .who small { white-space: normal; }
+#notify-check { margin-top: 18px; }
+#notify-still { margin-top: 10px; }
+
+
+/* In-app notifications (toasts), top right, above every workspace frame. */
+.toasts {
+  position: fixed; z-index: 20; top: calc(14px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right));
+  width: min(360px, calc(100vw - 28px)); display: flex; flex-direction: column; gap: 10px; pointer-events: none;
+}
+.toast {
+  pointer-events: auto; position: relative; border: 1px solid var(--line); border-radius: var(--oss-radius-lg);
+  background: var(--oss-surface); color: var(--text); box-shadow: 0 16px 40px rgb(0 0 0 / .3);
+  animation: toast-in .22s ease-out;
+}
+.toast:hover { background: var(--oss-surface-2); }
+.toast .main {
+  display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: 12px 36px 12px 12px;
+  border: 0; border-radius: 14px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.toast .main:focus-visible { outline: 2px solid var(--oss-focus); outline-offset: 2px; }
+.toast .txt { display: grid; gap: 2px; min-width: 0; }
+.toast strong { font-size: 14px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast span.body { font-size: 13px; color: var(--muted); }
+.toast .x {
+  position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border: 0; border-radius: 8px;
+  background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer;
+}
+.toast .x:hover { background: var(--hover); color: var(--text); }
+.toast.out { animation: toast-out .18s ease-in forwards; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-8px); } }
+@keyframes toast-out { to { opacity: 0; transform: translateX(16px); } }
+@media (prefers-reduced-motion: reduce) { .toast, .toast.out { animation: none; } }
+@media (max-width: 480px) { .toasts { left: 14px; right: 14px; width: auto; } }

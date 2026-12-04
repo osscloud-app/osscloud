@@ -1,0 +1,105 @@
+# Mattermost Team Edition. Profile: chat.
+# Pinned version (never :latest: pinned tags only). Desktop clients must be >= 6.4.
+
+services:
+  mattermost:
+    image: mattermost/mattermost-team-edition:${MATTERMOST_VERSION}
+    # amd64-only upstream image; arm64 hosts run it under emulation.
+    platform: linux/amd64
+    profiles: [chat]
+    restart: unless-stopped
+    mem_limit: 768m
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    environment:
+      TZ: UTC
+      MM_SQLSETTINGS_DRIVERNAME: postgres
+      MM_SQLSETTINGS_DATASOURCE: postgres://mattermost:${MATTERMOST_DB_PASSWORD}@postgres:5432/mattermost?sslmode=disable&connect_timeout=10
+      MM_SERVICESETTINGS_SITEURL: https://${CHAT_HOST}
+      MM_EMAILSETTINGS_SMTPSERVER: ${SMTP_HOST}
+      MM_EMAILSETTINGS_SMTPPORT: ${SMTP_PORT}
+      MM_EMAILSETTINGS_SMTPUSERNAME: ${SMTP_USER}
+      MM_EMAILSETTINGS_SMTPPASSWORD: ${SMTP_PASSWORD}
+      MM_EMAILSETTINGS_CONNECTIONSECURITY: STARTTLS
+      MM_EMAILSETTINGS_ENABLESMTPAUTH: "true"
+      MM_EMAILSETTINGS_FEEDBACKEMAIL: ${SMTP_FROM}
+      MM_EMAILSETTINGS_SENDEMAILNOTIFICATIONS: "true"
+      MM_LOGSETTINGS_ENABLEDIAGNOSTICS: "false"
+      # Notifications: Mattermost's push server is this
+      # workspace's notify service, which forwards them to the hub as Web
+      # Push. "generic" keeps message text out of every push.
+      MM_EMAILSETTINGS_SENDPUSHNOTIFICATIONS: "true"
+      MM_EMAILSETTINGS_PUSHNOTIFICATIONSERVER: http://notify:8080
+      MM_EMAILSETTINGS_PUSHNOTIFICATIONCONTENTS: generic
+      # mmctl --local (a socket inside the container only), used by
+      # scripts/setup-provisioning.sh to make the provisioner account and by
+      # scripts/setup-chat-notify.sh to install the launcher bridge plugin.
+      MM_SERVICESETTINGS_ENABLELOCALMODE: "true"
+      # Provisioning: n8n creates, updates and deactivates
+      # accounts through the API as the "provisioner" bot, whose token
+      # scripts/setup-provisioning.sh makes (with mmctl --local). Only system
+      # admins may create access tokens.
+      MM_SERVICESETTINGS_ENABLEUSERACCESSTOKENS: "true"
+      MM_SERVICESETTINGS_ENABLEBOTACCOUNTCREATION: "true"
+      # Calls. Out of the box it is in "test mode", where only
+      # system admins can start a call and nobody else sees the button. Team
+      # Edition allows calls in direct messages only (one to one); ringing
+      # and video are off by default there too.
+      MM_CALLS_DEFAULT_ENABLED: "true"
+      MM_CALLS_ENABLE_RINGING: "true"
+      MM_CALLS_ENABLE_VIDEO: "true"
+      # Single sign-on through Team Edition's free "GitLab" login, pointed at
+      # sso-bridge's GitLab facade over Authentik. The scope
+      # must not contain "openid": Mattermost would then switch to its
+      # enterprise-only OpenID provider. The facade asks Authentik for openid
+      # itself. Only the authorize step is in the browser; the token and user
+      # calls stay on the Docker network.
+      MM_GITLABSETTINGS_ENABLE: "true"
+      MM_GITLABSETTINGS_ID: chat
+      MM_GITLABSETTINGS_SECRET: ${CHAT_OIDC_SECRET:-}
+      MM_GITLABSETTINGS_SCOPE: read_user
+      MM_GITLABSETTINGS_AUTHENDPOINT: https://${AUTH_HOST}/sso-bridge/oauth/authorize
+      MM_GITLABSETTINGS_TOKENENDPOINT: http://sso-bridge:8080/sso-bridge/oauth/token
+      MM_GITLABSETTINGS_USERAPIENDPOINT: http://sso-bridge:8080/sso-bridge/api/v4/user
+      # Mattermost refuses server-side calls to private addresses unless
+      # listed: sso-bridge (sign-in), rooms (the /room command) and n8n
+      # (Booking's Take it / Give to buttons).
+      MM_SERVICESETTINGS_ALLOWEDUNTRUSTEDINTERNALCONNECTIONS: sso-bridge rooms n8n
+    volumes:
+      - mattermost_config:/mattermost/config
+      - mattermost_data:/mattermost/data
+      - mattermost_logs:/mattermost/logs
+      - mattermost_plugins:/mattermost/plugins
+      - mattermost_client_plugins:/mattermost/client/plugins
+    depends_on:
+      postgres: { condition: service_healthy }
+    # No healthcheck: the 12.x image is distroless (no shell, curl or wget).
+    # Liveness is probed by Caddy at apps.<domain>/health/chat instead.
+
+  # Converts the web client's emoji sprite sheet to WebP into chat_emoji,
+  # which Caddy serves at the sheet's own URL (caddy/Caddyfile, chat site).
+  chat-emoji:
+    image: alpine:${ALPINE_VERSION}
+    profiles: [chat]
+    restart: "no"
+    mem_limit: 512m
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["/bin/sh", "/emoji-sheet.sh"]
+    volumes:
+      - ./stack/mattermost/emoji-sheet.sh:/emoji-sheet.sh:ro
+      - type: image
+        source: mattermost/mattermost-team-edition:${MATTERMOST_VERSION}
+        target: /mm
+        image:
+          subpath: mattermost/client/files
+      - chat_emoji:/out
+    depends_on:
+      mattermost: { condition: service_started }
+
+volumes:
+  chat_emoji:
+  mattermost_config:
+  mattermost_data:
+  mattermost_logs:
+  mattermost_plugins:
+  mattermost_client_plugins:

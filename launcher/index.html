@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Apps</title>
+  <meta name="description" content="One place to reach every company app.">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f7f9">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1420">
+  <!-- use-credentials: browsers fetch the manifest with cookies, past the
+       sign-in gate. -->
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <script src="/boot.js"></script>
+  <script src="/appearance.js"></script>
+  <link rel="stylesheet" href="/tokens.css">
+  <!-- The company's brand (People > Branding); empty until one is set. -->
+  <link rel="stylesheet" href="/.oss-brand/tokens.css" id="brand-css">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/icons.css">
+  <link rel="stylesheet" href="/phone.css">
+</head>
+<body>
+  <!-- Skip links: the first Tab stop. They follow what's open:
+       the home page's own landmarks, or the open app's (reported by a11y.js
+       inside its frame). Filled in by app.js. -->
+  <nav class="skip" id="skip" aria-label="Skip links"><ul id="skip-list"></ul></nav>
+  <p class="sr-only" id="sr-status" role="status"></p>
+
+  <!-- Photo of the day (refreshed monthly on the server; see stack/launcher/). -->
+  <div class="backdrop" aria-hidden="true"><img id="photo" alt=""></div>
+
+  <!-- Left rail: always visible, on home and while an app is open. -->
+  <nav class="rail glass" aria-label="Apps">
+    <!-- Workspace (this company): opens the switcher for the person's other
+         workspaces, which the hub (SHELL_HOST) keeps. -->
+    <div class="wsw">
+      <button type="button" class="ws-btn" id="ws-btn" aria-haspopup="true" aria-expanded="false" aria-controls="ws-menu"></button>
+      <div class="menu ws-menu glass" id="ws-menu" hidden>
+        <p class="menu-who"><strong id="ws-name"></strong><span id="ws-host"></span></p>
+        <div class="ws-others" id="ws-others"></div>
+        <button type="button" class="ws-add" id="ws-add" hidden><span class="ws-mini plus" aria-hidden="true">+</span>Add a workspace</button>
+        <a class="ws-add" id="ws-hub" target="_top" hidden><span class="ws-mini plus" aria-hidden="true">⇄</span>All your workspaces</a>
+      </div>
+    </div>
+    <a class="rail-btn" id="home" href="#" data-label="Home  Alt+0" aria-label="Home">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h5v-5.5h3V20h5V9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>
+    </a>
+    <button type="button" class="company" id="company" hidden></button>
+    <div class="sep" role="presentation"></div>
+    <ul class="rail-apps" id="rail-apps"></ul>
+    <!-- Apps hidden from the rail; shown only when there are some. -->
+    <button type="button" class="rail-btn rail-more" id="rail-more" aria-haspopup="true" aria-expanded="false" aria-controls="more-menu" hidden>
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><g fill="currentColor"><circle cx="6" cy="6" r="1.8"/><circle cx="12" cy="6" r="1.8"/><circle cx="18" cy="6" r="1.8"/><circle cx="6" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18" cy="12" r="1.8"/><circle cx="6" cy="18" r="1.8"/><circle cx="12" cy="18" r="1.8"/><circle cx="18" cy="18" r="1.8"/></g></svg>
+    </button>
+    <div class="menu more-menu" id="more-menu" role="group" aria-label="More apps" hidden></div>
+    <div class="menu app-menu" id="app-menu" role="menu" aria-label="App" hidden></div>
+    <div class="me">
+      <button type="button" class="avatar" id="me-btn" aria-haspopup="true" aria-expanded="false" aria-controls="me-menu"></button>
+      <div class="menu glass" id="me-menu" hidden>
+        <p class="menu-who"><strong id="me-name"></strong><span id="me-email"></span></p>
+        <a id="account" target="_blank" rel="noopener">Account settings</a>
+        <a id="idadmin" target="_blank" rel="noopener" hidden>Identity admin</a>
+        <!-- Appearance: one choice for this launcher, the hub
+             and every app. -->
+        <div class="look" role="group" aria-labelledby="look-label">
+          <span class="look-label" id="look-label">Appearance</span>
+          <div class="look-opts">
+            <button type="button" data-look="auto" aria-pressed="true">Auto</button>
+            <button type="button" data-look="light" aria-pressed="false">Light</button>
+            <button type="button" data-look="dark" aria-pressed="false">Dark</button>
+          </div>
+          <p class="look-note" id="look-note" role="alert"></p>
+        </div>
+        <button type="button" id="customize">Customize apps</button>
+        <button type="button" id="notify" hidden>Turn on notifications</button>
+        <button type="button" id="notify-sound" hidden>Turn off notification sound</button>
+        <button type="button" id="install" hidden>Install app</button>
+        <a href="/outpost.goauthentik.io/sign_out" id="logout">Sign out</a>
+      </div>
+    </div>
+  </nav>
+
+  <div class="stage">
+    <main class="home" id="home-view">
+      <section class="hero">
+        <span class="chip glass" id="chip"><b id="chip-dot"></b><span id="status-summary">Checking status…</span></span>
+        <h1 class="hello" id="greeting" tabindex="-1">Hello</h1>
+        <div class="sub" id="today"></div>
+        <nav class="tabs" id="tabs" role="tablist" aria-label="Company"></nav>
+        <p class="notice glass" id="notice" hidden></p>
+        <div class="photo-row">
+          <button type="button" class="theme-btn glass" id="theme-btn" aria-haspopup="true" aria-expanded="false" aria-controls="theme-pop" hidden>
+            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 16l5-5 4 4 3-3 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+            <span id="theme-name">Photos</span>
+          </button>
+          <button type="button" class="theme-btn glass" id="peek" aria-pressed="false" title="Hide the tiles to see the whole photo (Esc to return)">
+            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+            <span id="peek-label">Show photo</span>
+          </button>
+          <p class="credit" id="credit" hidden></p>
+        </div>
+        <div class="theme-pop" id="theme-pop" role="dialog" aria-label="Photo theme" hidden>
+          <p class="lbl"><span>Photo theme</span><span>A new photo every day</span></p>
+          <div class="theme-grid" id="theme-grid"></div>
+          <form class="own" id="own-form" autocomplete="off">
+            <input type="text" id="own-q" maxlength="40" placeholder="Or type your own, e.g. sailing" aria-label="Your own photo theme" aria-describedby="own-note">
+            <button type="submit" class="own-go">Use</button>
+          </form>
+          <p class="note" id="own-note">You can choose your own theme once a day.</p>
+        </div>
+      </section>
+
+      <section class="tile glass clock" id="clock-tile" aria-label="Clocks">
+        <p class="lbl"><span>Time</span>
+          <button type="button" class="edit" data-edit="clocks" aria-label="Edit clocks" title="Edit clocks"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
+        </p>
+        <div class="clock-main">
+          <div class="ring">
+            <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="none" stroke="rgb(255 255 255 / .12)" stroke-width="3"/><circle id="sec" cx="50" cy="50" r="46" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="289"/></svg>
+            <div><div class="time" id="time"></div><div class="tz" id="tz1"></div></div>
+          </div>
+        </div>
+        <ul class="places" id="clock-more"></ul>
+      </section>
+
+      <section class="tile glass cel" id="cel-tile" aria-labelledby="cel-lbl">
+        <p class="lbl"><span id="cel-lbl">Celebrate a win</span><span id="cel-count"></span></p>
+        <p class="cel-missed" id="cel-missed" hidden><span id="cel-missed-text"></span>
+          <button type="button" class="cel-replay" id="cel-replay">Replay</button>
+          <button type="button" class="cel-x" id="cel-dismiss" aria-label="Dismiss missed celebrations">×</button></p>
+        <div class="cel-btns">
+          <button type="button" data-cel="sale">Landed a sale</button>
+          <button type="button" data-cel="five">High five</button>
+          <button type="button" data-cel="cheers">Cheers</button>
+          <button type="button" data-cel="fire">Fireworks</button>
+        </div>
+      </section>
+
+      <section class="tile glass wx" id="wx-tile" aria-label="Weather">
+        <p class="lbl"><span id="wx-title">Weather</span>
+          <span class="lbl-end"><span id="wx-src"></span>
+          <button type="button" class="edit" data-edit="weather" aria-label="Edit weather places" title="Edit weather places"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button></span>
+        </p>
+        <div class="wx-now"><span id="wx-ico"></span><div><div class="wx-temp" id="wx-temp">–</div><div class="wx-desc" id="wx-desc">Loading…</div></div></div>
+        <div class="wx-stats" id="wx-stats"></div>
+        <ul class="wx-days" id="wx-days" aria-label="Next 5 days" hidden></ul>
+        <div class="wx-hours" id="wx-hours"></div>
+        <ul class="places" id="wx-more"></ul>
+      </section>
+
+      <section class="tile glass cal" id="cal-tile" aria-labelledby="month">
+        <div class="cal-head"><h2 id="month"></h2>
+          <button type="button" class="week-jump" id="week-jump" hidden></button>
+          <span class="lbl-end"><span class="lbl" id="weekday"></span>
+          <button type="button" class="edit" id="cal-refresh" aria-label="Refresh calendar" title="Refresh calendar"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button type="button" class="edit" data-edit="calendar" aria-label="Edit calendars" title="Edit calendars"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button></span>
+        </div>
+        <div class="grid7" id="grid7" role="group" aria-label="This week and next"></div>
+        <div class="agenda" id="agenda" hidden>
+          <p class="lbl"><span id="agenda-lbl"></span><button type="button" class="agenda-more" id="agenda-more" data-edit="day" aria-haspopup="dialog" hidden></button><button type="button" class="agenda-all" id="agenda-all" hidden></button></p>
+          <ol class="agenda-list" id="agenda-list" aria-labelledby="agenda-lbl"></ol>
+        </div>
+        <a class="cal-link" id="cal-link" href="#" hidden>Your bookings<span aria-hidden="true">→</span></a>
+      </section>
+
+      <section class="tile glass act" id="act-tile" aria-label="Quick actions">
+        <p class="lbl"><span>Quick actions</span>
+          <button type="button" class="edit" data-edit="actions" aria-label="Edit quick actions" title="Edit quick actions"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
+        </p>
+        <div class="actions" id="actions"></div>
+      </section>
+
+      <section class="tile glass news" id="news-tile" aria-label="Announcements">
+        <p class="lbl"><span>Announcements</span>
+          <span class="lbl-end"><span id="news-count"></span>
+          <button type="button" class="edit" data-edit="news" id="news-new" aria-label="New announcement" title="New announcement" hidden><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></span>
+        </p>
+        <div class="posts" id="news"></div>
+      </section>
+    </main>
+
+    <main class="appview" id="app-view" aria-labelledby="app-name" hidden>
+      <div class="appbar glass" role="group" aria-label="App controls">
+        <span class="appbar-name" id="app-name"></span>
+        <span class="appbar-sub" id="app-sub"></span>
+        <span class="grow"></span>
+        <button type="button" class="icon-btn" id="reload" aria-label="Reload app" title="Reload app">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <a class="icon-btn" id="newtab" target="_blank" rel="noopener" aria-label="Open in new tab" title="Open in new tab">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </a>
+      </div>
+      <div class="frames" id="frames">
+        <div class="chat-bar" id="chat-bar" role="status" hidden>
+          <span>Chat lost its connection. New messages may be missing.</span>
+          <button type="button" id="chat-reload">Reload Chat</button>
+        </div>
+        <div class="loading" id="loading" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="loading-text">Loading…</span>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div class="tip" id="tip" role="tooltip" hidden></div>
+
+  <!-- Team celebrations: the effects layer and the live toast (celebrate.js). -->
+  <div class="cel-fx" aria-hidden="true"><canvas id="cel-canvas"></canvas><div id="cel-sprites"></div></div>
+  <section class="cel-toast" id="cel-toast" aria-label="Celebration">
+    <p class="cel-msg"><span class="cel-ico" id="cel-ico"></span><span id="cel-text"></span>
+      <button type="button" class="cel-close" id="cel-close" aria-label="Close and stop this celebration" title="Close and stop this celebration"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button></p>
+    <div class="cel-who"><span class="cel-chips" id="cel-chips"></span><span id="cel-presses"></span></div>
+    <div class="cel-join" id="cel-join"><span id="cel-left">Join in</span>
+      <button type="button" data-cel="sale" aria-label="Join in with confetti"></button>
+      <button type="button" data-cel="five" aria-label="Join in with a high five"></button>
+      <button type="button" data-cel="cheers" aria-label="Join in with cheers"></button>
+      <button type="button" data-cel="fire" aria-label="Join in with fireworks"></button>
+    </div>
+    <form class="cel-note" id="cel-note" autocomplete="off" hidden>
+      <input type="text" id="cel-note-text" maxlength="80" placeholder="Add a note (optional)" aria-label="Add a note">
+      <button type="submit">Add</button>
+    </form>
+    <div class="cel-bar"><i id="cel-bar"></i></div>
+  </section>
+
+  <!-- Customize apps: the rail's order, hidden apps and icon colours. -->
+  <section class="menu rail-panel" id="rail-panel" role="dialog" aria-labelledby="rail-title" hidden>
+    <div class="panel-head">
+      <h2 id="rail-title" tabindex="-1">Your apps</h2>
+      <button type="button" class="x-close" id="rail-x" aria-label="Close">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="rail-ed-box" id="rail-ed"></div>
+    <p class="look-note err" id="rail-note" role="alert" hidden></p>
+    <button type="button" class="done" id="rail-done">Done</button>
+  </section>
+
+  <!-- App switcher: Ctrl/Cmd+K, or Alt+K from inside an app. -->
+  <dialog class="switcher" id="switcher" aria-label="Open an app">
+    <input type="text" id="sw-q" role="combobox" aria-expanded="true" aria-controls="sw-list" aria-autocomplete="list" placeholder="Open an app or a quick action" autocomplete="off" spellcheck="false">
+    <ul id="sw-list" role="listbox" aria-label="Apps and quick actions"></ul>
+  </dialog>
+
+  <script src="/app-icons.js" defer></script>
+  <script src="/rail.js" defer></script>
+  <script src="/ical.js" defer></script>
+  <script src="/app.js" defer></script>
+  <script src="/celebrate.js" defer></script>
+  <script src="/phone.js" defer></script>
+</body>
+</html>

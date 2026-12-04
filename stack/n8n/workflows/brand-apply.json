@@ -1,0 +1,224 @@
+{
+ "id": "brand-apply",
+ "name": "Brand · apply",
+ "active": false,
+ "nodes": [
+  {
+   "id": "hook",
+   "name": "Brand saved",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "brand-apply",
+    "authentication": "headerAuth",
+    "responseMode": "lastNode",
+    "responseData": "firstEntryJson",
+    "options": {}
+   },
+   "webhookId": "4b8e2c1a-7f3d-4e9b-a6c5-0d2f1e8b9a74",
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "prov-webhook-secret",
+     "name": "Provisioning webhook secret"
+    }
+   }
+  },
+  {
+   "id": "prep",
+   "name": "Prepare",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    240,
+    0
+   ],
+   "parameters": {
+    "jsCode": "// Code: stack/n8n/provisioning/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('sync.js').readSettings(fs);\n// The brand (People > Branding) checked again, and SQL for the database apps:\n// stack/n8n/provisioning/brand.js\nreturn [{ json: load('brand.js').prepare($input.first().json.body, settings) }];\n"
+   }
+  },
+  {
+   "id": "api",
+   "name": "Apps with an API",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    480,
+    0
+   ],
+   "parameters": {
+    "jsCode": "// Code: stack/n8n/provisioning/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('sync.js').readSettings(fs);\n// Sign-in pages, Chat, Invoices, Help desk, CRM: stack/n8n/provisioning/brand.js\nconst request = (options) => this.helpers.httpRequest(options);\nconst brand = load('brand.js');\nconst prepared = $('Prepare').first().json;\nconst results = await brand.applyApis(prepared, settings, request);\n// Sign's SQL with its logo (read here, where files can be fetched).\nconst sign = await brand.signSql(prepared, request);\nreturn [{ json: { results, sql: { documenso: sign.sql }, notes: { documenso: sign.note } } }];\n"
+   }
+  },
+  {
+   "id": "calcom",
+   "name": "Booking",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    720,
+    0
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $('Prepare').first().json.sql.calcom.sql }}",
+    "options": {
+     "queryReplacement": "={{ $('Prepare').first().json.sql.calcom.params }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "prov-db-calcom",
+     "name": "Booking database (provisioning)"
+    }
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "id": "documenso",
+   "name": "Sign",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    960,
+    0
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $('Apps with an API').first().json.sql.documenso.sql }}",
+    "options": {
+     "queryReplacement": "={{ $('Apps with an API').first().json.sql.documenso.params }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "prov-db-documenso",
+     "name": "Sign database (provisioning)"
+    }
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "id": "kener",
+   "name": "Status page",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    1200,
+    0
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $('Prepare').first().json.sql.kener.sql }}",
+    "options": {
+     "queryReplacement": "={{ $('Prepare').first().json.sql.kener.params }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "prov-db-kener",
+     "name": "Status page database (provisioning)"
+    }
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "id": "report",
+   "name": "Report",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1440,
+    0
+   ],
+   "parameters": {
+    "jsCode": "// Code: stack/n8n/provisioning/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('sync.js').readSettings(fs);\n// One status per app, the answer People shows: stack/n8n/provisioning/brand.js\nconst db = {};\nfor (const [app, node] of [['calcom', 'Booking'], ['documenso', 'Sign'], ['kener', 'Status page']]) {\n  const ran = $(node).isExecuted;\n  const rows = ran ? $(node).all().map((i) => i.json) : [];\n  const failed = rows.find((r) => r && r.error);\n  const e = failed && failed.error;\n  db[app] = { ran, error: !e ? null : typeof e === 'string' ? e : (e.message || e.description || JSON.stringify(e)) };\n}\nreturn [{ json: load('brand.js').report($('Prepare').first().json, $('Apps with an API').first().json.results, db, $('Apps with an API').first().json.notes) }];\n"
+   }
+  }
+ ],
+ "connections": {
+  "Brand saved": {
+   "main": [
+    [
+     {
+      "node": "Prepare",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Prepare": {
+   "main": [
+    [
+     {
+      "node": "Apps with an API",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Apps with an API": {
+   "main": [
+    [
+     {
+      "node": "Booking",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Booking": {
+   "main": [
+    [
+     {
+      "node": "Sign",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Sign": {
+   "main": [
+    [
+     {
+      "node": "Status page",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Status page": {
+   "main": [
+    [
+     {
+      "node": "Report",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "saveManualExecutions": true,
+  "callerPolicy": "workflowsFromSameOwner"
+ },
+ "pinData": {},
+ "description": "The company's brand (People > Branding) in each app's own settings: sign-in pages, Chat, Invoices, Help desk, Booking, Sign, Status page. Called by the launcher when an admin saves; answers with one status per app. Code: stack/n8n/provisioning/brand.js."
+}

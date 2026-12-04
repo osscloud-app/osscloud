@@ -1,0 +1,105 @@
+# Authentik: identity, SSO, groups, SCIM, webhooks. Core service (no profile).
+# Authentik needs no Redis.
+
+x-authentik: &authentik
+  image: ghcr.io/goauthentik/server:${AUTHENTIK_VERSION}
+  restart: unless-stopped
+  shm_size: 512mb
+  environment:
+    AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY}
+    AUTHENTIK_POSTGRESQL__HOST: postgres
+    AUTHENTIK_POSTGRESQL__NAME: authentik
+    AUTHENTIK_POSTGRESQL__USER: authentik
+    AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_DB_PASSWORD}
+    AUTHENTIK_BOOTSTRAP_EMAIL: ${AUTHENTIK_BOOTSTRAP_EMAIL}
+    AUTHENTIK_BOOTSTRAP_PASSWORD: ${AUTHENTIK_BOOTSTRAP_PASSWORD}
+    AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+    AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+    AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
+    AUTHENTIK_EMAIL__HOST: ${SMTP_HOST}
+    AUTHENTIK_EMAIL__PORT: ${SMTP_PORT}
+    AUTHENTIK_EMAIL__USERNAME: ${SMTP_USER}
+    AUTHENTIK_EMAIL__PASSWORD: ${SMTP_PASSWORD}
+    AUTHENTIK_EMAIL__USE_TLS: "true"
+    AUTHENTIK_EMAIL__FROM: ${SMTP_FROM_NAME} <${SMTP_FROM}>
+    # Consumed by the blueprint in stack/authentik/blueprints/.
+    STACK_DOMAIN: ${DOMAIN}
+    STACK_AUTH_HOST: ${AUTH_HOST}
+    STACK_APPS_HOST: ${APPS_HOST}
+    STACK_SIGN_HOST: ${SIGN_HOST}
+    STACK_INVOICE_HOST: ${INVOICE_HOST}
+    STACK_BOOK_HOST: ${BOOK_HOST}
+    STACK_MKT_HOST: ${MKT_HOST}
+    STACK_VAULT_HOST: ${VAULT_HOST}
+    STACK_CHAT_HOST: ${CHAT_HOST}
+    STACK_PM_HOST: ${PM_HOST}
+    STACK_STATUS_HOST: ${STATUS_HOST:-status.${DOMAIN}}
+    STACK_HELPDESK_HOST: ${HELPDESK_HOST:-support.${DOMAIN}}
+    STACK_ROOMS_HOST: ${ROOMS_HOST:-rooms.${DOMAIN}}
+    STACK_TABLES_HOST: ${TABLES_HOST:-tables.${DOMAIN}}
+    STACK_DOCUMENSO_OIDC_SECRET: ${DOCUMENSO_OIDC_SECRET}
+    STACK_INVOICENINJA_OIDC_SECRET: ${INVOICENINJA_OIDC_SECRET}
+    STACK_VAULTWARDEN_OIDC_SECRET: ${VAULTWARDEN_OIDC_SECRET}
+    STACK_CHAT_OIDC_SECRET: ${CHAT_OIDC_SECRET:-}
+    STACK_PM_OIDC_SECRET: ${PM_OIDC_SECRET:-}
+    STACK_KENER_OIDC_SECRET: ${KENER_OIDC_SECRET:-}
+    STACK_HELPDESK_OIDC_SECRET: ${HELPDESK_OIDC_SECRET:-}
+    STACK_TABLES_OIDC_SECRET: ${TABLES_OIDC_SECRET:-}
+    STACK_MCP_HOST: ${MCP_HOST:-mcp.${DOMAIN}}
+    STACK_MCP_OIDC_SECRET: ${MCP_OIDC_SECRET:-}
+    # Provisioning (stack-provisioning.yaml): API tokens for n8n and the
+    # launcher's People page, and the secret on Authentik's calls to n8n.
+    STACK_PROVISION_AK_TOKEN: ${PROVISION_AK_TOKEN:-}
+    STACK_PEOPLE_AK_TOKEN: ${PEOPLE_AK_TOKEN:-}
+    STACK_PROVISION_WEBHOOK_SECRET: ${PROVISION_WEBHOOK_SECRET:-}
+  volumes:
+    - authentik_data:/data
+    - ./stack/authentik/blueprints:/blueprints/custom:ro
+  depends_on:
+    postgres:
+      condition: service_healthy
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  authentik-server:
+    <<: *authentik
+    command: server
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "ak", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  authentik-worker:
+    <<: *authentik
+    # The worker sends the emails. At each start it copies the image's email
+    # layout to /templates (read before Authentik's own templates) with a
+    # fixed size on the logo. If a release changes that tag, sed matches
+    # nothing and the logo keeps the layout's CSS size.
+    entrypoint: ["dumb-init", "--", "sh", "-c"]
+    command:
+      - >-
+        mkdir -p /templates/email &&
+        sed 's/class="flexibleImage logo"/width="222" height="35" class="flexibleImage logo"/'
+        /authentik/stages/email/templates/email/base.html > /templates/email/base.html;
+        exec ak worker
+    tmpfs: ["/templates:uid=1000,gid=1000,mode=0755"]
+    mem_limit: 768m
+    # Created after the server: both mount the same new volume.
+    depends_on:
+      postgres:
+        condition: service_healthy
+      authentik-server:
+        condition: service_started
+    # No docker.sock mount: the embedded outpost needs no socket.
+    healthcheck:
+      test: ["CMD", "ak", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+volumes:
+  authentik_data:

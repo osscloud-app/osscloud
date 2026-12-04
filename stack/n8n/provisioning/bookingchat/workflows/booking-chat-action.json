@@ -1,0 +1,84 @@
+{
+  "id": "booking-chat-action",
+  "name": "Booking · Take it / Give to",
+  "active": false,
+  "description": "Chat's call when someone clicks Take it or picks a person under Give to: hands the booking on through Booking and answers Chat with the updated post.",
+  "nodes": [
+    {
+      "id": "hook",
+      "name": "From Chat",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "e8a1d5f2-3b9c-4a76-b0e4-5c2f9d7a6b18",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "booking-chat-action",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "act",
+      "name": "Hand it on",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Code: stack/n8n/provisioning/bookingchat/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('sync.js').readSettings(fs);\nconst crypto = require('crypto');\nconst out = await load('bookingchat/index.js').onAction({ settings, crypto, fs, body: $input.first().json.body || {}, request: (o) => this.helpers.httpRequest(o) });\nreturn [{ json: out }];\n"
+      }
+    },
+    {
+      "id": "answer",
+      "name": "Answer Chat",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "From Chat": {
+      "main": [
+        [
+          {
+            "node": "Hand it on",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hand it on": {
+      "main": [
+        [
+          {
+            "node": "Answer Chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "none",
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "provision-errors"
+  },
+  "pinData": {}
+}

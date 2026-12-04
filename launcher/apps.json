@@ -1,0 +1,100 @@
+{
+  "companies": [
+    { "id": "acme", "label": "Acme Inc", "short": "AC", "group": "acme" },
+    { "id": "globex", "label": "Globex", "short": "GX", "group": "globex" }
+  ],
+  "apps": [
+    {
+      "id": "crm", "profile": "crm", "group": "app-crm", "name": "CRM", "product": "Twenty",
+      "description": "Contacts, companies, deals",
+      "url": "https://{company}.{host}/", "color": "#4F46E5", "glyph": "CR"
+    },
+    {
+      "id": "chat", "profile": "chat", "group": "app-chat", "name": "Chat", "product": "Mattermost",
+      "description": "Team channels and DMs",
+      "url": "https://{host}/{company}", "color": "#1E6FD9", "glyph": "CH"
+    },
+    {
+      "id": "helpdesk", "profile": "helpdesk", "group": "app-helpdesk", "name": "Help desk", "product": "Libredesk",
+      "description": "Customer tickets from email and the website chat",
+      "url": "https://{host}/inboxes/assigned", "color": "#EA580C", "glyph": "HD"
+    },
+    {
+      "id": "booking", "profile": "booking", "group": "app-booking", "name": "Booking", "product": "Cal.com",
+      "description": "Public booking pages",
+      "url": "https://{host}/event-types", "color": "#475569", "glyph": "BK"
+    },
+    {
+      "id": "sign", "profile": "sign", "group": "app-sign", "name": "Sign", "product": "Documenso",
+      "description": "Send documents for e-signature",
+      "url": "https://{host}/", "color": "#16A34A", "glyph": "SG"
+    },
+    {
+      "id": "invoice", "profile": "invoice", "group": "app-invoice", "name": "Invoices", "product": "Invoice Ninja",
+      "description": "Invoices, payments, clients",
+      "url": "https://{host}/auth/oidc", "color": "#0F766E", "glyph": "IN"
+    },
+    {
+      "id": "pm", "profile": "pm", "group": "app-pm", "name": "Projects", "product": "Plane",
+      "description": "Issues, cycles, roadmaps",
+      "url": "https://{host}/", "color": "#EA580C", "glyph": "PM"
+    },
+    {
+      "id": "marketing", "profile": "marketing", "group": "app-marketing", "name": "Email marketing", "product": "Mautic",
+      "description": "Campaigns and segments",
+      "url": "https://{host}/s/dashboard", "color": "#7C3AED", "glyph": "EM"
+    },
+    {
+      "id": "social", "profile": "social", "group": "app-social", "name": "Social", "product": "TryPost",
+      "description": "Plan, approve and schedule social media posts",
+      "url": "https://{host}/", "color": "#C026D3", "glyph": "SO"
+    },
+    {
+      "id": "tables", "profile": "tables", "group": "app-tables", "name": "Tables", "product": "Teable",
+      "description": "Trackers, lists and forms in shared spreadsheet databases",
+      "url": "https://{host}/", "color": "#65A30D", "glyph": "TB"
+    },
+    {
+      "id": "rooms", "profile": "rooms", "group": "app-crm", "name": "Deal rooms", "product": "Rooms",
+      "description": "A small website for each deal, one link for the customer's whole team",
+      "url": "https://{host}/manage", "color": "#2F5BEA", "glyph": "DR"
+    },
+    {
+      "id": "links", "profile": "links", "group": "app-links", "name": "Links", "product": "Shlink",
+      "description": "Short links and QR images with click counts",
+      "url": "https://{host}/", "color": "#0F766E", "glyph": "LK"
+    },
+    {
+      "id": "vault", "profile": "vault", "group": "app-vault", "name": "Passwords", "product": "Vaultwarden",
+      "description": "Shared company passwords",
+      "url": "https://{host}/", "color": "#175DDC", "glyph": "PW"
+    },
+    {
+      "id": "status", "profile": "status", "group": "app-status", "name": "Status page", "product": "Kener",
+      "description": "Post incidents and maintenance on the public status page",
+      "url": "https://{host}/manage/app/incidents", "color": "#0D9488", "glyph": "ST"
+    },
+    {
+      "id": "flows", "profile": "flows", "name": "Automations", "product": "n8n",
+      "description": "Workflows between apps (tailnet only)",
+      "url": "https://{host}/", "color": "#DB2777", "glyph": "AU",
+      "adminOnly": true
+    },
+    {
+      "id": "notetaker", "profile": "notetaker", "group": "app-notetaker", "name": "Notetaker", "product": "Attendee",
+      "description": "Record Zoom, Google Meet and Teams calls",
+      "url": "/notetaker.html", "color": "#B45309", "glyph": "NT"
+    },
+    {
+      "id": "phone", "profile": "phone", "group": "app-phone", "name": "Phone", "product": "Asterisk",
+      "description": "Call customers from the CRM; calls recorded, written up and coached",
+      "url": "/phone.html", "color": "#15803D", "glyph": "PH"
+    },
+    {
+      "id": "people", "profile": "flows", "name": "People", "product": "Authentik",
+      "description": "Add people, choose their apps, deactivate",
+      "url": "/people.html", "color": "#0E7490", "glyph": "PE",
+      "adminOnly": true
+    }
+  ]
+}

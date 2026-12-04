@@ -1,0 +1,34 @@
+/* Sign (Documenso v2.22): the staff app's shadcn colours ("h s% l%"), its
+   primary scale ("h, s%, l%": the brand's hue and saturation at Documenso's
+   own lightness steps), corners and font. Switches with .dark on <html>.
+   Pages for people signing use Documenso's own branding (step 4). */
+:root {
+  --primary: var(--oss-light-primary-hsl);
+  --primary-foreground: var(--oss-light-on-primary-hsl);
+  --ring: var(--oss-light-focus-hsl);
+  --radius: var(--oss-radius);
+  --font-sans: var(--oss-font);
+  --new-primary-50: var(--oss-light-primary-h), var(--oss-light-primary-s), 97%;
+  --new-primary-100: var(--oss-light-primary-h), var(--oss-light-primary-s), 94%;
+  --new-primary-200: var(--oss-light-primary-h), var(--oss-light-primary-s), 87%;
+  --new-primary-300: var(--oss-light-primary-h), var(--oss-light-primary-s), 81%;
+  --new-primary-400: var(--oss-light-primary-h), var(--oss-light-primary-s), 74%;
+  --new-primary-500: var(--oss-light-primary-h), var(--oss-light-primary-s), 67%;
+  --new-primary-600: var(--oss-light-primary-h), var(--oss-light-primary-s), 54%;
+  --new-primary-700: var(--oss-light-primary-h), var(--oss-light-primary-s), 41%;
+  --new-primary-800: var(--oss-light-primary-h), var(--oss-light-primary-s), 27%;
+  --new-primary-900: var(--oss-light-primary-h), var(--oss-light-primary-s), 14%;
+  --new-primary-950: var(--oss-light-primary-h), var(--oss-light-primary-s), 7%;
+}
+/* As specific as Documenso's own `.dark:not(.dark-mode-disabled)` and later,
+   so these rules win. */
+:root.dark:not(.dark-mode-disabled), .dark:not(.dark-mode-disabled) {
+  --primary: var(--oss-dark-primary-hsl);
+  --primary-foreground: var(--oss-dark-on-primary-hsl);
+  --ring: var(--oss-dark-focus-hsl);
+  --radius: var(--oss-radius);
+  /* Its dark theme also puts its own green on secondary and accent text
+     (Cancel, menu items): the brand's dark link colour instead. */
+  --secondary-foreground: var(--oss-dark-link-hsl);
+  --accent-foreground: var(--oss-dark-link-hsl);
+}

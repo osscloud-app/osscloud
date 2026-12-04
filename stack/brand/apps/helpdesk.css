@@ -1,0 +1,24 @@
+/* Help desk (Libredesk 2.9): the agent app's shadcn colours ("h s% l%"),
+   corners and font, like Sign; it switches with .dark on <html>. The
+   public help centre (/hc/) gets this sheet too, for its font and corners
+   (its own --hc-* variables, below). The website chat's and the help
+   centre's colours are Libredesk's own settings. */
+:root {
+  --primary: var(--oss-light-primary-hsl);
+  --primary-foreground: var(--oss-light-on-primary-hsl);
+  --ring: var(--oss-light-focus-hsl);
+  --radius: var(--oss-radius);
+}
+:root.dark, .dark {
+  --primary: var(--oss-dark-primary-hsl);
+  --primary-foreground: var(--oss-dark-on-primary-hsl);
+  --ring: var(--oss-dark-focus-hsl);
+}
+html body { font-family: var(--oss-font); }
+/* Corners: shadcn derives its sizes from --radius (above) with fixed
+   offsets; rounded-xl and its older --border-radius are set directly. */
+:root { --border-radius: var(--oss-radius); }
+.rounded-xl { border-radius: var(--oss-radius-lg); }
+/* The help centre (/hc/): its corners. Its accent colour is Libredesk's
+   own help centre setting, so --hc-accent* stay as they are. */
+:root { --hc-radius: var(--oss-radius-lg); --hc-radius-sm: var(--oss-radius); }

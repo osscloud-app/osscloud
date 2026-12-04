@@ -1,0 +1,90 @@
+/* Invoices (Invoice Ninja 5.13): the font only. Its colours are its own
+   settings: the company's primary colour for the client portal, PDFs and
+   emails, and each person's accent colour in the admin app (step 4). Its
+   "Powered by" mark is never touched. */
+/* !important: it writes each person's chosen font onto <body> as an inline
+   style, ahead of this file. */
+body { font-family: var(--oss-font) !important; }
+/* Primary buttons (Save, Create…): Invoice Ninja puts each person's accent
+   colour on them as an inline background, then its own generated
+   stylesheet forces near-black over it. Its button component (buttons and
+   links, stable Tailwind classes inline-flex rounded-md) with an inline
+   background (not white or transparent: Cancel and icon buttons) gets the
+   brand's button colours. Its class names change with every build, so the
+   inline style is the stable signal. */
+:is(button, a).inline-flex.rounded-md[style*="background-color"]:not([style*="white"]):not([style*="transparent"]):not([style*="rgb(255, 255, 255)"]) {
+  background-color: var(--oss-light-primary) !important;
+  color: var(--oss-light-on-primary) !important;
+  border-color: var(--oss-light-primary) !important;
+}
+:is(button, a).inline-flex.rounded-md[style*="background-color"]:not([style*="white"]):not([style*="transparent"]):not([style*="rgb(255, 255, 255)"]):hover:not(:disabled) {
+  background-color: var(--oss-light-primary-hover) !important;
+}
+/* In its own dark mode (a per-person setting: color-scheme: dark on
+   <body>), the brand's dark set, which is brighter. */
+body[style*="color-scheme: dark"] :is(button, a).inline-flex.rounded-md[style*="background-color"]:not([style*="white"]):not([style*="transparent"]):not([style*="rgb(255, 255, 255)"]) {
+  background-color: var(--oss-dark-primary) !important;
+  color: var(--oss-dark-on-primary) !important;
+  border-color: var(--oss-dark-primary) !important;
+}
+body[style*="color-scheme: dark"] :is(button, a).inline-flex.rounded-md[style*="background-color"]:not([style*="white"]):not([style*="transparent"]):not([style*="rgb(255, 255, 255)"]):hover:not(:disabled) {
+  background-color: var(--oss-dark-primary-hover) !important;
+}
+/* Its "Upgrade" / "Purchase White Label" button (one button, its own fixed
+   blue) in the top bar: shown only on its Settings screens, where the
+   content holds links into /settings/. */
+body:not(:has(main a[href^="/settings/"])) [data-cy="topNavbar"] button[style*="rgb(33, 118, 255)"] { display: none !important; }
+/* Corners: its Tailwind classes have fixed sizes, and its styled
+   components and dropdowns (react-select's -control) add their own after
+   this file's, hence body in front. Fully round shapes (rounded-full) keep theirs. */
+body .rounded-sm { border-radius: var(--oss-radius-sm); }
+body .rounded, body .rounded-md, body [class*="-control"] { border-radius: var(--oss-radius); }
+body .rounded-lg { border-radius: var(--oss-radius-lg); }
+body .rounded-xl, body .rounded-2xl { border-radius: var(--oss-radius-xl); }
+/* One side only (joined buttons: paging, button groups). */
+body .rounded-l-md { border-radius: var(--oss-radius) 0 0 var(--oss-radius); }
+body .rounded-r-md { border-radius: 0 var(--oss-radius) var(--oss-radius) 0; }
+body .rounded-t-md { border-radius: var(--oss-radius) var(--oss-radius) 0 0; }
+body .rounded-b-md { border-radius: 0 0 var(--oss-radius) var(--oss-radius); }
+
+/* Client portal (/client/*: the customer's invoices and payment page):
+   the pages without the admin app's #root. */
+/* The design system's neutrals (launcher/tokens.css; a test keeps them the
+   same): light, and dark when the person's Appearance, else the device, is
+   dark. */
+:root:not(:has(#root)) { --oss-bg: #f6f7f9; --oss-surface: #ffffff; --oss-surface-2: #f3f4f6; --oss-ink: #111827; --oss-ink-2: #4b5563; --oss-ink-3: #6b7280; --oss-line: #e5e7eb; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-oss-appearance="light"]):not(:has(#root)) { color-scheme: dark; --oss-bg: #0f1420; --oss-surface: #171d2b; --oss-surface-2: #1f2635; --oss-ink: #f3f4f6; --oss-ink-2: #c7cbd3; --oss-ink-3: #9aa1ad; --oss-line: #2a3242; }
+}
+:root[data-oss-appearance="dark"]:not(:has(#root)) { color-scheme: dark; --oss-bg: #0f1420; --oss-surface: #171d2b; --oss-surface-2: #1f2635; --oss-ink: #f3f4f6; --oss-ink-2: #c7cbd3; --oss-ink-3: #9aa1ad; --oss-line: #2a3242; }
+/* The brand colour: the portal's own variable for its primary buttons,
+   links and highlights (bg-primary, text-primary). */
+:root:not(:has(#root)) { --portal-primary: var(--oss-primary); }
+/* Its primary buttons, over the light colours Brand · apply writes into its
+   portal CSS (!important there). */
+body:not(:has(#root)) :is(.bg-primary, .button-primary, .bg-blue-600) { background-color: var(--oss-primary) !important; color: var(--oss-on-primary) !important; }
+body:not(:has(#root)) :is(.bg-primary, .bg-primary-darken, .button-primary, .bg-blue-600):hover:not(:disabled) { background-color: var(--oss-primary-hover) !important; filter: none; }
+body:not(:has(#root)) :is(.form-radio, .form-checkbox) { color: var(--oss-primary); }
+body:not(:has(#root)) :is(input, select, textarea, button, a):focus-visible { outline: 2px solid var(--oss-focus); outline-offset: 2px; }
+body:not(:has(#root)) .button { border-radius: var(--oss-radius); }
+/* Its fixed Tailwind greys, recoloured from the neutrals, colours only. */
+body:not(:has(#root)) { color: var(--oss-ink); background-color: var(--oss-bg); }
+body:not(:has(#root)) :is(.bg-gray-50, .bg-gray-100) { background-color: var(--oss-bg); }
+body:not(:has(#root)) .bg-white { background-color: var(--oss-surface); }
+body:not(:has(#root)) :is(.bg-gray-200, .button-secondary, .payment-method-item:hover, .hover\:bg-gray-100:hover, .focus\:bg-gray-100:focus) { background-color: var(--oss-surface-2); }
+body:not(:has(#root)) :is(.text-gray-900, .text-gray-800, .text-black) { color: var(--oss-ink); }
+body:not(:has(#root)) :is(.text-gray-700, .text-gray-600) { color: var(--oss-ink-2); }
+body:not(:has(#root)) :is(.text-gray-500, .text-gray-400) { color: var(--oss-ink-3); }
+body:not(:has(#root)) :is(.border, .border-t, .border-b, .border-r, .border-l, .border-gray-200, .border-gray-300, .divide-y > *) { border-color: var(--oss-line); }
+body:not(:has(#root)) :is(input.input, .input, select, textarea) { background-color: var(--oss-surface); color: var(--oss-ink); border-color: var(--oss-line); }
+/* In dark: its dark icons and "Powered by" mark are shown light, its blank
+   logo placeholder is see-through, and Stripe's card field keeps a light
+   box. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-oss-appearance="light"]) body:not(:has(#root)) img:is([src*="/images/svg/dark/"], [src$="/images/svg/user.svg"], [src*="black-logo"]):not(.bg-primary *) { filter: invert(1); }
+  :root:not([data-oss-appearance="light"]) body:not(:has(#root)) img[src$="/images/blank.png"] { opacity: 0; }
+  :root:not([data-oss-appearance="light"]) body:not(:has(#root)) .StripeElement { background-color: #ffffff; }
+}
+:root[data-oss-appearance="dark"] body:not(:has(#root)) img:is([src*="/images/svg/dark/"], [src$="/images/svg/user.svg"], [src*="black-logo"]):not(.bg-primary *) { filter: invert(1); }
+:root[data-oss-appearance="dark"] body:not(:has(#root)) img[src$="/images/blank.png"] { opacity: 0; }
+:root[data-oss-appearance="dark"] body:not(:has(#root)) .StripeElement { background-color: #ffffff; }

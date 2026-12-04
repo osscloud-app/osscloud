@@ -1,0 +1,103 @@
+# Links: Shlink short links with click counts (links profile). Two hosts:
+#   LINKS_SHORT_HOST  the short links themselves, public; only redirects.
+#   LINKS_HOST        the staff app (Shlink's web client) behind the
+#                     Authentik gate and People's Links access.
+# Caddy adds LINKS_API_KEY to the staff app's API calls. n8n (Social) and the assistant call http://links:8080 with it.
+# scripts/setup-links.sh makes the database and checks the key. Data is in
+# the workspace's Postgres (database "links"); the GeoLite country file is in
+# the links_data volume; locks and caches are in links-redis.
+# docs/apps/links.md.
+
+services:
+  links:
+    image: shlinkio/shlink:${LINKS_VERSION}
+    profiles: [links]
+    restart: unless-stopped
+    mem_limit: 512m
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    environment:
+      TIMEZONE: ${TIME_ZONE:-UTC}
+      DEFAULT_DOMAIN: ${LINKS_SHORT_HOST:-l.${DOMAIN}}
+      IS_HTTPS_ENABLED: "true"
+      DB_DRIVER: postgres
+      DB_HOST: postgres
+      DB_NAME: links
+      DB_USER: links
+      DB_PASSWORD: ${LINKS_DB_PASSWORD:-}
+      # Created on first start when Shlink has no key yet.
+      INITIAL_API_KEY: ${LINKS_API_KEY:-}
+      # MaxMind GeoLite key for visitors' countries; empty = none.
+      GEOLITE_LICENSE_KEY: ${LINKS_GEOLITE_KEY:-}
+      # Where the short host's home page and unknown codes redirect.
+      DEFAULT_BASE_URL_REDIRECT: ${LINKS_HOME_URL:-}
+      DEFAULT_INVALID_SHORT_URL_REDIRECT: ${LINKS_HOME_URL:-}
+      DEFAULT_SHORT_CODES_LENGTH: "5"
+      # Uncached 302 redirects.
+      REDIRECT_STATUS_CODE: "302"
+      REDIRECT_CACHE_LIFETIME: "0"
+      ANONYMIZE_REMOTE_ADDR: "true"
+      TRACK_ORPHAN_VISITS: "false"
+      AUTO_RESOLVE_TITLES: "false"
+      # PHP workers for web requests and background tasks (Shlink's default is
+      # one of each per CPU).
+      WEB_WORKER_NUM: "4"
+      TASK_WORKER_NUM: "2"
+      # Locks and caches in Valkey: its locks expire after 5 seconds.
+      REDIS_SERVERS: tcp://links-redis:6379
+      # Reads the visitor's address from X-Forwarded-For.
+      TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+    volumes:
+      - links_data:/etc/shlink/data
+    depends_on:
+      postgres: { condition: service_healthy }
+      links-redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/rest/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  # Shlink's locks and caches: nothing on disk.
+  links-redis:
+    image: valkey/valkey:${VALKEY_VERSION}
+    profiles: [links]
+    restart: unless-stopped
+    mem_limit: 64m
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "32mb", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # The staff app (static files). Caddy serves its servers.json.
+  links-web:
+    image: shlinkio/shlink-web-client:${LINKS_WEB_VERSION}
+    profiles: [links]
+    restart: unless-stopped
+    mem_limit: 64m
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  links_data:

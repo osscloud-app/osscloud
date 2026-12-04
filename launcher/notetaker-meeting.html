@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>Meeting · Notetaker</title>
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <script src="/appearance.js"></script>
+  <link rel="stylesheet" href="/tokens.css">
+  <!-- The company's brand (People > Branding); empty until one is set. -->
+  <link rel="stylesheet" href="/.oss-brand/tokens.css" id="brand-css">
+  <link rel="stylesheet" href="/notetaker.css">
+  <!-- Skip links, landmarks and keys, as in the apps. -->
+  <script src="/.oss/a11y.js" data-launcher="self" async></script>
+</head>
+<body>
+  <!-- One recorded meeting: the player stays pinned while you
+       read; every summary line, topic, action item and transcript line plays
+       its moment (?t=seconds). Data: /notetaker/bots/<id>. -->
+  <main class="meeting">
+    <p class="back"><a href="/notetaker.html" id="backLink">← Meetings</a></p>
+    <header>
+      <h1 id="title">Meeting</h1>
+      <p class="muted" id="meta"></p>
+      <p id="hiddenNote" hidden><span class="pill private"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span id="hiddenText">Hidden from the team</span></span></p>
+    </header>
+
+    <p class="notice" id="notice" role="status" aria-live="polite" hidden></p>
+
+    <div class="layout" id="layout" hidden>
+      <div class="left">
+        <div class="player" id="playerBox" hidden>
+          <video id="video" controls preload="metadata" playsinline></video>
+        </div>
+        <div class="row actions">
+          <a class="button" id="download" hidden>Download</a>
+          <button type="button" class="primary" id="sendOpen" hidden>Send to participants</button>
+          <button type="button" id="shareOpen" hidden>Share</button>
+          <button type="button" id="hideOpen" hidden>Hide from team</button>
+          <button type="button" id="retry" hidden>Try again</button>
+          <button type="button" class="primary" id="callBack" hidden>Call back</button>
+          <button type="button" class="danger" id="delOpen" hidden>Delete</button>
+          <span class="muted small" id="sentNote"></span>
+          <span class="muted small" id="shareNote"></span>
+        </div>
+        <!-- Phone calls: the coaching scorecard, for the seller and phone admins. -->
+        <section class="card col coach" id="coachPanel" aria-labelledby="coachTitle" hidden>
+          <div class="cardhead">
+            <h2 id="coachTitle">Coaching</h2>
+            <span class="pill private"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Only you and Phone admins</span>
+          </div>
+          <div class="score-head">
+            <div class="ring" id="coachRing" role="img"><span><b id="coachScore"></b><small>of 10</small></span></div>
+            <div class="score-text">
+              <p class="outcome" id="coachOutcome" hidden></p>
+              <p id="coachSummary"></p>
+            </div>
+          </div>
+          <div class="talkbox" id="coachTalkBox" hidden>
+            <div class="talkhead"><h3>Talk share</h3><span class="muted small" id="coachTarget"></span></div>
+            <div class="talkbar" id="coachBar" role="img"><span class="me" id="coachMe"></span><span class="them"></span><i class="target" id="coachMark"></i></div>
+            <ul class="talk" id="coachTalk"></ul>
+          </div>
+          <h3>By area</h3>
+          <ul id="coachAreas" class="areas"></ul>
+          <div id="coachGoodBox" hidden>
+            <h3>Keep doing</h3>
+            <ul id="coachGood" class="segs good"></ul>
+          </div>
+          <div id="coachTipsBox" hidden>
+            <h3>Try next time</h3>
+            <ul id="coachTips" class="segs tips"></ul>
+          </div>
+          <p class="muted small ai">Coaching by AI (Claude), against your team's playbook. It isn't in the CRM.</p>
+        </section>
+        <!-- The transcript around the moment playing, like captions. -->
+        <section class="card col nowcard" id="nowCard" hidden aria-labelledby="nowTitle">
+          <div class="cardhead">
+            <h2 id="nowTitle">Now playing</h2>
+            <button type="button" class="expand" id="nowExpand" aria-label="Open the whole transcript in a larger view">Full transcript</button>
+          </div>
+          <div id="nowLines" class="nowlines" aria-live="off"></div>
+        </section>
+      </div>
+
+      <!-- Summary, action items and transcript share one full-height panel;
+           Expand opens the current one in a large view. -->
+      <div class="right" id="side">
+        <div class="tabbar" id="tabs" hidden>
+          <div class="tabs" role="tablist">
+            <button type="button" role="tab" id="tabSummary" aria-selected="true" aria-controls="summaryPanel">Summary</button>
+            <button type="button" role="tab" id="tabActions" aria-selected="false" aria-controls="actionsPanel">Action items</button>
+            <button type="button" role="tab" id="tabTranscript" aria-selected="false" aria-controls="transcriptPanel">Transcript</button>
+          </div>
+          <button type="button" class="expand" id="tabExpand" aria-label="Open this tab in a larger view">Expand</button>
+        </div>
+
+        <section class="card col panel" id="summaryPanel" role="tabpanel" aria-labelledby="tabSummary" hidden>
+          <p id="overview" hidden></p>
+          <p class="muted small">Click any line to play that moment.</p>
+          <div id="purposeBox" hidden>
+            <h2>Meeting purpose</h2>
+            <div id="purpose"></div>
+          </div>
+          <div id="takeawaysBox" hidden>
+            <h2>Key takeaways</h2>
+            <ul id="takeaways" class="segs"></ul>
+          </div>
+          <div id="topicsBox" hidden>
+            <h2>Topics</h2>
+            <div id="topics"></div>
+          </div>
+          <p class="muted small ai">Written by AI (Claude) from the transcript. Check anything important against the recording.</p>
+        </section>
+
+        <section class="card col panel" id="actionsPanel" role="tabpanel" aria-labelledby="tabActions" hidden>
+          <ul id="actionItems" class="todo"></ul>
+          <p class="muted small" id="crmNote" hidden>Also in the CRM note as a checklist.</p>
+        </section>
+
+        <section class="card col panel" id="transcriptPanel" role="tabpanel" aria-labelledby="tabTranscript" hidden>
+          <input type="search" id="find" placeholder="Search the transcript" aria-label="Search the transcript" autocomplete="off">
+          <p class="muted small" id="trState"></p>
+          <div id="lines" class="lines" tabindex="0" aria-label="Transcript lines"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <!-- A tab opened large. The panel itself moves in here while it's open, so
+       its lines still play their moment; the video keeps playing behind. -->
+  <dialog id="bigDlg" class="big" aria-labelledby="bigTitle">
+    <div class="bighead">
+      <h2 id="bigTitle"></h2>
+      <button type="button" id="bigPlay" class="playbtn" aria-label="Play">Play</button>
+      <span class="muted small" id="bigTime"></span>
+      <button type="button" id="bigClose" class="push">Close</button>
+    </div>
+    <div id="bigBody" class="bigbody"></div>
+  </dialog>
+  <dialog id="sendDlg" aria-labelledby="sendTitle">
+    <form method="dialog" id="sendForm">
+      <h2 id="sendTitle">Send the recap to the participants</h2>
+      <p class="muted small">Each person gets their own email from <b id="fromName"></b>; replies come to you. Check the text first: it was written by AI.</p>
+      <div id="sendLinkBox" class="sendlink">
+        <label><input type="checkbox" id="sendLink"> Include a link to the recording</label>
+        <p class="muted small" id="sendLinkNote"></p>
+      </div>
+      <label class="field">To</label>
+      <ul id="rcpts" class="rcpts"></ul>
+      <div class="row">
+        <input type="email" id="addEmail" placeholder="Add an email address" aria-label="Add an email address" autocomplete="off" class="grow">
+        <button type="button" id="addBtn">Add</button>
+      </div>
+      <label class="field" for="subject">Subject</label>
+      <input type="text" id="subject" maxlength="200">
+      <label class="field" for="body">Message</label>
+      <textarea id="body" rows="16" maxlength="20000"></textarea>
+      <p class="notice bad" id="sendErr" hidden></p>
+      <div class="row end">
+        <button type="button" id="sendCancel">Cancel</button>
+        <button type="submit" class="primary" id="sendGo">Send</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="shareDlg" aria-labelledby="shareTitle">
+    <form method="dialog" id="shareForm">
+      <h2 id="shareTitle">Share this meeting</h2>
+      <p class="muted small" id="shareState"></p>
+      <div id="shareLinkBox" hidden>
+        <label class="field" for="shareLink">Link</label>
+        <div class="row">
+          <input type="text" id="shareLink" readonly class="grow" aria-describedby="shareState">
+          <button type="button" id="shareCopy">Copy</button>
+        </div>
+      </div>
+      <fieldset class="plain">
+        <legend class="field">Who can watch</legend>
+        <label class="switch"><input type="radio" name="shareWho" id="shareAnyone" value="anyone" checked> Anyone with the link</label>
+        <label class="switch"><input type="radio" name="shareWho" id="shareInvited" value="invited"> Only people I invite: they type their email and get a code</label>
+      </fieldset>
+      <div id="shareEmailsBox" hidden>
+        <label class="field" for="shareEmails">Invited <small>one email address per line</small></label>
+        <textarea id="shareEmails" rows="4" autocomplete="off" spellcheck="false"></textarea>
+        <p class="muted small">People you send the recap to (Send to participants) are invited too.</p>
+      </div>
+      <label class="field" for="shareDays">The link works for</label>
+      <select id="shareDays"></select>
+      <p class="muted small">They can watch the recording and read the summary and transcript. Nothing else in the workspace, and they can't change or delete anything.</p>
+      <p class="notice bad" id="shareErr" hidden></p>
+      <div class="row end">
+        <button type="button" class="danger" id="shareOff" hidden>Turn off sharing</button>
+        <button type="button" id="shareCancel">Close</button>
+        <button type="submit" class="primary" id="shareGo">Turn on sharing</button>
+      </div>
+      <div id="viewsBox" hidden>
+        <h3>Opened by</h3>
+        <ul id="views" class="rcpts small"></ul>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="hideDlg" aria-labelledby="hideTitle">
+    <form method="dialog" id="hideForm">
+      <h2 id="hideTitle">Hide this meeting from the team?</h2>
+      <p id="hideText"></p>
+      <label class="switch" id="hideNoteRow" hidden><input type="checkbox" id="hideNote" checked> Also take its note off the CRM record (it's filed again if you show it to the team later)</label>
+      <p class="notice bad" id="hideErr" hidden></p>
+      <div class="row end">
+        <button type="button" id="hideCancel">Cancel</button>
+        <button type="submit" class="primary" id="hideGo">Hide</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="delDlg" aria-labelledby="delTitle">
+    <form method="dialog" id="delForm">
+      <h2 id="delTitle">Delete this meeting?</h2>
+      <p id="delText">The recording, transcript and summary are deleted for good, for everyone. This can't be undone.</p>
+      <label class="switch" id="delNoteRow" hidden><input type="checkbox" id="delNote" checked> Also delete its note on the CRM record</label>
+      <p class="notice bad" id="delErr" hidden></p>
+      <div class="row end">
+        <button type="button" id="delCancel">Cancel</button>
+        <button type="submit" class="danger" id="delGo">Delete</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="/notetaker-common.js"></script>
+  <script src="/notetaker-meeting.js"></script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+# Standby server (docs/STANDBY.md): the workspace's databases
+# replicate to a second server. Turned on per workspace by
+# scripts/standby.sh enable, which adds this file to COMPOSE_FILE in .env, on
+# both servers of the pair:
+#
+#   COMPOSE_FILE=compose.yaml:compose.calls.yaml:compose.replication.yaml
+#   REPL_LISTEN=100.x.y.z        this server's Tailscale address (its own; kept by the sync)
+#   REPL_SERVER_ID=1             MySQL server id, different on each server (kept by the sync)
+#   REPL_PG_PORT=15432           ports on the Tailscale address, the same on both servers
+#   REPL_MYSQL_PORT=13306
+#   REPL_PG_PASSWORD=…           the replication accounts' passwords
+#   REPL_MYSQL_PASSWORD=…
+#
+# Whether a server is the primary or the standby lives in the databases'
+# own data (Postgres: standby.signal; MySQL: its replica settings), so the
+# same file serves both roles.
+#
+# The ports are published on the Tailscale address only; Docker's published
+# ports bypass ufw. standby.sh sets net.ipv4.ip_nonlocal_bind=1 so the
+# containers start at boot before Tailscale is up.
+
+services:
+  postgres:
+    # Keep the first four in step with stack/infra.yaml.
+    command:
+      - postgres
+      - -c
+      - max_connections=400
+      - -c
+      - shared_buffers=256MB
+      # Lets pg_rewind turn an old primary into a standby without a full copy.
+      - -c
+      - wal_log_hints=on
+      # Caps the WAL the standby's replication slot keeps; past it, the
+      # standby is seeded again (standby.sh rebuild).
+      - -c
+      - max_slot_wal_keep_size=20GB
+    ports:
+      - "${REPL_LISTEN:?set REPL_LISTEN in .env (standby.sh enable)}:${REPL_PG_PORT:-15432}:5432"
+
+  mysql:
+    command:
+      - mysqld
+      - --server-id=${REPL_SERVER_ID:?set REPL_SERVER_ID in .env (standby.sh enable)}
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --binlog-expire-logs-seconds=604800
+    ports:
+      - "${REPL_LISTEN}:${REPL_MYSQL_PORT:-13306}:3306"

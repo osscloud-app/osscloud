@@ -1,0 +1,73 @@
+/* Automations (n8n 2.47, admins only): its brand background (primary
+   buttons, with hover, active and focus), the text on them, its primary
+   colour, and the font. n8n follows the device's light or dark setting,
+   like --oss-*, and sets these on body:not([data-theme]) in dark mode, hence the
+   same selector here. Its
+   brand buttons use black text by design; [class*="_brand_"] (its CSS
+   module's stable prefix) gives them the brand's own text colour. Its
+   older --color--primary--h/s/l are set too, for parts that still use them. */
+:root, body, body:not([data-theme]), [data-theme] {
+  --background--brand: var(--oss-primary);
+  --background--brand--hover: var(--oss-primary-hover);
+  --background--brand--active: color-mix(in srgb, var(--oss-primary-hover) 85%, #000);
+  --background--brand--focus: var(--oss-focus);
+  --button--color--text--primary: var(--oss-on-primary);
+  --color--primary: var(--oss-primary);
+  --color--primary--shade-100: var(--oss-primary-hover);
+  --color--primary--h: var(--oss-primary-h);
+  --color--primary--s: var(--oss-primary-s);
+  --color--primary--l: var(--oss-primary-l);
+  --font-family: var(--oss-font);
+  /* Corners: its radius scales, new (--radius--*) and older
+     (--border-radius-*). Fully round shapes (--radius--full) and the
+     trigger node's round side keep theirs. */
+  --border-radius-small: var(--oss-radius-sm);
+  --border-radius-base: var(--oss-radius);
+  --border-radius-large: var(--oss-radius-lg);
+  --border-radius-xlarge: var(--oss-radius-xl);
+  --radius--4xs: var(--oss-radius-sm);
+  --radius--3xs: var(--oss-radius-sm);
+  --radius--2xs: var(--oss-radius-sm);
+  --radius--xs: var(--oss-radius);
+  --radius--sm: var(--oss-radius);
+  --radius--md: var(--oss-radius-lg);
+  --radius--lg: var(--oss-radius-lg);
+  --radius--xl: var(--oss-radius-xl);
+  --radius--2xl: var(--oss-radius-xl);
+}
+[class*="_brand_"], body:not([data-theme]) [class*="_brand_"], [data-theme] [class*="_brand_"] { --button--color: var(--oss-on-primary); }
+/* A person who picks a theme in n8n (data-theme on <body>) gets that mode's
+   set, not the device's. */
+body[data-theme="light"], body[data-theme="light"] [data-theme] {
+  --background--brand: var(--oss-light-primary);
+  --background--brand--hover: var(--oss-light-primary-hover);
+  --background--brand--active: color-mix(in srgb, var(--oss-light-primary-hover) 85%, #000);
+  --background--brand--focus: var(--oss-light-focus);
+  --button--color--text--primary: var(--oss-light-on-primary);
+  --color--primary: var(--oss-light-primary);
+  --color--primary--shade-100: var(--oss-light-primary-hover);
+  --color--primary--h: var(--oss-light-primary-h);
+  --color--primary--s: var(--oss-light-primary-s);
+  --color--primary--l: var(--oss-light-primary-l);
+}
+body[data-theme="dark"], body[data-theme="dark"] [data-theme] {
+  --background--brand: var(--oss-dark-primary);
+  --background--brand--hover: var(--oss-dark-primary-hover);
+  --background--brand--active: color-mix(in srgb, var(--oss-dark-primary-hover) 85%, #000);
+  --background--brand--focus: var(--oss-dark-focus);
+  --button--color--text--primary: var(--oss-dark-on-primary);
+  --color--primary: var(--oss-dark-primary);
+  --color--primary--shade-100: var(--oss-dark-primary-hover);
+  --color--primary--h: var(--oss-dark-primary-h);
+  --color--primary--s: var(--oss-dark-primary-s);
+  --color--primary--l: var(--oss-dark-primary-l);
+}
+body[data-theme="light"] [class*="_brand_"] { --button--color: var(--oss-light-on-primary); }
+body[data-theme="dark"] [class*="_brand_"] { --button--color: var(--oss-dark-on-primary); }
+/* Its buttons are pills: border-radius: var(--radius--full), not its
+   --button--radius. They take the brand's largest corner size like the stack's
+   pills (square with Square, still pills with Rounded and Soft at their
+   height) by setting that variable on them, not border-radius itself: split
+   buttons ("Create workflow" with its menu arrow) zero their inner corners
+   with their own rules, and other parts named _button_ keep their sizes. */
+body [class*="_button_"] { --radius--full: var(--oss-radius-xl); }

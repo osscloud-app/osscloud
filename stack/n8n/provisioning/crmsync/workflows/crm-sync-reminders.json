@@ -1,0 +1,122 @@
+{
+ "id": "crm-sync-reminders",
+ "name": "CRM sync · outstanding tasks email",
+ "active": false,
+ "description": "Weekdays at 8:00 (the workspace's time zone): one email to CRM_SYNC_REMIND_TO listing the CRM sync's tasks still To do after CRM_SYNC_REMIND_HOURS. Settings: scripts/setup-crm-sync.sh.",
+ "nodes": [
+  {
+   "id": "weekdays",
+   "name": "Weekdays at 8:00",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "0 8 * * 1-5"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "manual",
+   "name": "Run now",
+   "type": "n8n-nodes-base.manualTrigger",
+   "typeVersion": 1,
+   "position": [
+    0,
+    200
+   ],
+   "parameters": {}
+  },
+  {
+   "id": "find",
+   "name": "Outstanding tasks",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    260,
+    100
+   ],
+   "parameters": {
+    "jsCode": "// Code: stack/n8n/provisioning/crmsync/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('sync.js').readSettings(fs);\nconst out = await load('crmsync/remind.js').run({ settings, fs, request: (o) => this.helpers.httpRequest(o) });\nreturn out.send ? [{ json: out }] : [];\n"
+   }
+  },
+  {
+   "id": "mail",
+   "name": "Send email",
+   "type": "n8n-nodes-base.emailSend",
+   "typeVersion": 2.1,
+   "position": [
+    520,
+    100
+   ],
+   "parameters": {
+    "fromEmail": "={{ $json.from }}",
+    "toEmail": "={{ $json.to }}",
+    "subject": "={{ $json.subject }}",
+    "emailFormat": "both",
+    "text": "={{ $json.text }}",
+    "html": "={{ $json.html }}",
+    "options": {
+     "appendAttribution": false
+    }
+   },
+   "credentials": {
+    "smtp": {
+     "id": "prov-smtp",
+     "name": "Provisioning email (SMTP)"
+    }
+   }
+  }
+ ],
+ "connections": {
+  "Weekdays at 8:00": {
+   "main": [
+    [
+     {
+      "node": "Outstanding tasks",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Run now": {
+   "main": [
+    [
+     {
+      "node": "Outstanding tasks",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Outstanding tasks": {
+   "main": [
+    [
+     {
+      "node": "Send email",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "saveManualExecutions": true,
+  "saveDataSuccessExecution": "none",
+  "callerPolicy": "workflowsFromSameOwner",
+  "errorWorkflow": "provision-errors"
+ },
+ "pinData": {}
+}

@@ -1,0 +1,394 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# Per-app single sign-on. Applied automatically (mounted at /blueprints/custom).
+# Apps listed here sign users in through Authentik themselves, so a user who
+# has signed in to Authentik (e.g. via the launcher) gets in with no second
+# password. Chat, Projects and CRM go through sso-bridge; Cal.com and n8n
+# keep their own logins.
+version: 1
+metadata:
+  name: OSS stack - app SSO
+  labels:
+    blueprints.goauthentik.io/description: OIDC/SAML providers for apps that support SSO without a paid licence
+entries:
+  # --- shared scope mappings ---------------------------------------------------
+
+  # Email scope that sends email_verified: true. Accounts in this stack are
+  # created by admins only (no self-enrollment flow).
+  - model: authentik_providers_oauth2.scopemapping
+    id: scope-email-verified
+    identifiers: { name: "OSS stack: email (admin-provisioned, verified)" }
+    attrs:
+      name: "OSS stack: email (admin-provisioned, verified)"
+      scope_name: email
+      description: Email address
+      expression: |
+        return {"email": request.user.email, "email_verified": True}
+
+  # --- Documenso (Sign) ------------------------------------------------------
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-documenso
+    identifiers: { name: Documenso }
+    attrs:
+      name: Documenso
+      client_type: confidential
+      # Providers created by a blueprint start with no allowed grant types.
+      grant_types: [authorization_code, refresh_token]
+      client_id: documenso
+      client_secret: !Env STACK_DOCUMENSO_OIDC_SECRET
+      redirect_uris:
+        - matching_mode: strict
+          url: !Format ["https://%s/api/auth/callback/oidc", !Env STACK_SIGN_HOST]
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !KeyOf scope-email-verified
+  - model: authentik_core.application
+    identifiers: { slug: documenso }
+    attrs:
+      name: Sign
+      slug: documenso
+      provider: !KeyOf provider-documenso
+      meta_launch_url: !Format ["https://%s/", !Env STACK_SIGN_HOST]
+
+  # --- Invoice Ninja (Invoices) ----------------------------------------------
+  # Links only to users that already exist in Invoice Ninja (invite them there
+  # first); it never creates accounts from OIDC.
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-invoiceninja
+    identifiers: { name: Invoice Ninja }
+    attrs:
+      name: Invoice Ninja
+      client_type: confidential
+      # Providers created by a blueprint start with no allowed grant types.
+      grant_types: [authorization_code, refresh_token]
+      client_id: invoiceninja
+      client_secret: !Env STACK_INVOICENINJA_OIDC_SECRET
+      redirect_uris:
+        - matching_mode: strict
+          url: !Format ["https://%s/auth/oidc", !Env STACK_INVOICE_HOST]
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !KeyOf scope-email-verified
+  - model: authentik_core.application
+    identifiers: { slug: invoiceninja }
+    attrs:
+      name: Invoices
+      slug: invoiceninja
+      provider: !KeyOf provider-invoiceninja
+      meta_launch_url: !Format ["https://%s/", !Env STACK_INVOICE_HOST]
+
+  # --- Vaultwarden (Passwords) -----------------------------------------------
+  # SSO-only sign-in (stack/vaultwarden.yaml). Each person still sets a master
+  # password in Vaultwarden; Authentik never sees it. offline_access gives the
+  # Bitwarden clients refresh tokens; access tokens last longer than
+  # Authentik's 5-minute default.
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-vaultwarden
+    identifiers: { name: Vaultwarden }
+    attrs:
+      name: Vaultwarden
+      client_type: confidential
+      # Providers created by a blueprint start with no allowed grant types.
+      grant_types: [authorization_code, refresh_token]
+      client_id: vaultwarden
+      client_secret: !Env STACK_VAULTWARDEN_OIDC_SECRET
+      redirect_uris:
+        - matching_mode: strict
+          url: !Format ["https://%s/identity/connect/oidc-signin", !Env STACK_VAULT_HOST]
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      # RS256 with the built-in key and no encryption key.
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      access_token_validity: hours=1
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-offline_access]]
+        - !KeyOf scope-email-verified
+  - model: authentik_core.application
+    identifiers: { slug: vaultwarden }
+    attrs:
+      name: Passwords
+      slug: vaultwarden
+      provider: !KeyOf provider-vaultwarden
+      meta_launch_url: !Format ["https://%s/", !Env STACK_VAULT_HOST]
+
+  # --- Kener (Status page admin) -----------------------------------------------
+  # Kener's own OIDC client (stack/status.yaml). Admins may use
+  # it (bindings below), and the status page's members (stack-provisioning.yaml).
+  # Kener maps the groups claim (profile scope) to its roles: admins,
+  # authentik Admins and app-status-admin -> admin; app-status -> status_editor
+  # (incidents and maintenance). Set by scripts/setup-status.sh.
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-kener
+    identifiers: { name: Status page }
+    attrs:
+      name: Status page
+      client_type: confidential
+      grant_types: [authorization_code]
+      client_id: kener
+      client_secret: !Env STACK_KENER_OIDC_SECRET
+      redirect_uris:
+        - matching_mode: strict
+          url: !Format ["https://%s/account/oidc/callback", !Env STACK_STATUS_HOST]
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !KeyOf scope-email-verified
+  - model: authentik_core.application
+    identifiers: { slug: kener }
+    attrs:
+      name: Status page
+      slug: kener
+      provider: !KeyOf provider-kener
+      meta_launch_url: !Format ["https://%s/manage/app/incidents", !Env STACK_STATUS_HOST]
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, kener]], group: !Find [authentik_core.group, [name, admins]] }
+    attrs: { order: 0 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, kener]], group: !Find [authentik_core.group, [name, authentik Admins]] }
+    attrs: { order: 1 }
+
+  # --- Libredesk (Help desk) ---------------------------------------------------
+  # Libredesk's own OIDC client (stack/helpdesk.yaml). It lets
+  # in only agents that already exist (n8n makes them from People, adapter
+  # libredesk), matched by email, so the email must be verified. Libredesk puts
+  # its provider's number in the callback: scripts/setup-helpdesk.sh makes
+  # the one provider, number 1, and checks it.
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-libredesk
+    identifiers: { name: Help desk }
+    attrs:
+      name: Help desk
+      client_type: confidential
+      grant_types: [authorization_code]
+      client_id: libredesk
+      client_secret: !Env STACK_HELPDESK_OIDC_SECRET
+      redirect_uris:
+        - matching_mode: strict
+          url: !Format ["https://%s/api/v1/oidc/1/finish", !Env STACK_HELPDESK_HOST]
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !KeyOf scope-email-verified
+  - model: authentik_core.application
+    identifiers: { slug: libredesk }
+    attrs:
+      name: Help desk
+      slug: libredesk
+      provider: !KeyOf provider-libredesk
+      meta_launch_url: !Format ["https://%s/inboxes/assigned", !Env STACK_HELPDESK_HOST]
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, libredesk]], group: !Find [authentik_core.group, [name, admins]] }
+    attrs: { order: 0 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, libredesk]], group: !Find [authentik_core.group, [name, authentik Admins]] }
+    attrs: { order: 1 }
+
+  # --- Teable (Tables) ---------------------------------------------------------
+  # Teable's own OIDC client (stack/tables.yaml). Teable makes the account at
+  # first sign-in, keyed on the email, so the email must be verified.
+  # scripts/setup-tables.sh also binds the Tables service account here.
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-tables
+    identifiers: { name: Tables }
+    attrs:
+      name: Tables
+      client_type: confidential
+      grant_types: [authorization_code, refresh_token]
+      client_id: tables
+      client_secret: !Env STACK_TABLES_OIDC_SECRET
+      redirect_uris:
+        - matching_mode: strict
+          url: !Format ["https://%s/api/auth/oidc/callback", !Env STACK_TABLES_HOST]
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !KeyOf scope-email-verified
+  - model: authentik_core.application
+    identifiers: { slug: tables }
+    attrs:
+      name: Tables
+      slug: tables
+      provider: !KeyOf provider-tables
+      meta_launch_url: !Format ["https://%s/", !Env STACK_TABLES_HOST]
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, tables]], group: !Find [authentik_core.group, [name, admins]] }
+    attrs: { order: 0 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, tables]], group: !Find [authentik_core.group, [name, authentik Admins]] }
+    attrs: { order: 1 }
+
+  # --- Chat (Mattermost) and Projects (Plane): GitLab facade ------------------
+  # Both apps' free "GitLab" login points at sso-bridge, which passes each
+  # step to these providers. People never see "GitLab":
+  # Caddy sends a signed-out visitor straight into the flow. Subject mode
+  # "user ID": GitLab's numeric `id` is the Authentik user's pk, which
+  # Mattermost keys accounts on.
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-chat
+    identifiers: { name: Chat }
+    attrs:
+      name: Chat
+      client_type: confidential
+      grant_types: [authorization_code, refresh_token]
+      client_id: chat
+      client_secret: !Env STACK_CHAT_OIDC_SECRET
+      redirect_uris:
+        - matching_mode: strict
+          url: !Format ["https://%s/signup/gitlab/complete", !Env STACK_CHAT_HOST]
+      sub_mode: user_id
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !KeyOf scope-email-verified
+  - model: authentik_core.application
+    identifiers: { slug: chat }
+    attrs:
+      name: Chat
+      slug: chat
+      provider: !KeyOf provider-chat
+      meta_launch_url: !Format ["https://%s/", !Env STACK_CHAT_HOST]
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-projects
+    identifiers: { name: Projects }
+    attrs:
+      name: Projects
+      client_type: confidential
+      grant_types: [authorization_code, refresh_token]
+      client_id: projects
+      client_secret: !Env STACK_PM_OIDC_SECRET
+      redirect_uris:
+        - matching_mode: strict
+          url: !Format ["https://%s/auth/gitlab/callback/", !Env STACK_PM_HOST]
+      sub_mode: user_id
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !KeyOf scope-email-verified
+  - model: authentik_core.application
+    identifiers: { slug: projects }
+    attrs:
+      name: Projects
+      slug: projects
+      provider: !KeyOf provider-projects
+      meta_launch_url: !Format ["https://%s/", !Env STACK_PM_HOST]
+
+  # --- Mautic (Email marketing) ----------------------------------------------
+  # SAML (Mautic has no OIDC). Mautic's side is configured by
+  # scripts/setup-mautic.sh, which also creates accounts on first login.
+  - model: authentik_providers_saml.samlpropertymapping
+    id: saml-firstname
+    identifiers: { name: "OSS stack: SAML first name" }
+    attrs:
+      name: "OSS stack: SAML first name"
+      saml_name: FirstName
+      expression: |
+        return (request.user.name or request.user.username).split(" ", 1)[0]
+  - model: authentik_providers_saml.samlpropertymapping
+    id: saml-lastname
+    identifiers: { name: "OSS stack: SAML last name" }
+    attrs:
+      name: "OSS stack: SAML last name"
+      saml_name: LastName
+      expression: |
+        parts = (request.user.name or "").split(" ", 1)
+        return parts[1] if len(parts) > 1 else "-"
+  - model: authentik_providers_saml.samlprovider
+    id: provider-mautic
+    identifiers: { name: Mautic }
+    attrs:
+      name: Mautic
+      acs_url: !Format ["https://%s/s/saml/login_check", !Env STACK_MKT_HOST]
+      # Mautic's service-provider entity ID is scheme://host of its site URL.
+      audience: !Format ["https://%s", !Env STACK_MKT_HOST]
+      sp_binding: post
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      signing_kp: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      sign_assertion: true
+      sign_response: true
+      property_mappings:
+        - !Find [authentik_providers_saml.samlpropertymapping, [managed, goauthentik.io/providers/saml/email]]
+        - !Find [authentik_providers_saml.samlpropertymapping, [managed, goauthentik.io/providers/saml/username]]
+        - !KeyOf saml-firstname
+        - !KeyOf saml-lastname
+  - model: authentik_core.application
+    identifiers: { slug: mautic }
+    attrs:
+      name: Email marketing
+      slug: mautic
+      provider: !KeyOf provider-mautic
+      meta_launch_url: !Format ["https://%s/s/dashboard", !Env STACK_MKT_HOST]
+
+  # --- Claude assistant (the workspace's MCP server) ----------------------------
+  # Claude signs people in here to use stack/mcp/. The
+  # client ID and secret are typed into Claude's connector settings ("Use
+  # your own OAuth client"); no dynamic registration. Redirects: Claude's
+  # web, desktop and mobile apps, and Claude Code's local callback (any port).
+  # Explicit consent: people see that Claude is asking before it gets access.
+  # Short access tokens; the server also asks userinfo, so someone switched
+  # off in People loses access within minutes.
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-mcp
+    identifiers: { name: Claude assistant }
+    attrs:
+      name: Claude assistant
+      client_type: confidential
+      grant_types: [authorization_code, refresh_token]
+      client_id: mcp
+      client_secret: !Env STACK_MCP_OIDC_SECRET
+      redirect_uris:
+        - matching_mode: strict
+          url: https://claude.ai/api/mcp/auth_callback
+        - matching_mode: regex
+          url: '^http://localhost:[0-9]{2,5}/callback$'
+        - matching_mode: regex
+          url: '^http://127\.0\.0\.1:[0-9]{2,5}/callback$'
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-explicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      # RS256 with the built-in key: stack/mcp/lib/auth.mjs checks it.
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      access_token_validity: minutes=10
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        # profile carries the groups claim the server reads.
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-offline_access]]
+        - !KeyOf scope-email-verified
+  - model: authentik_core.application
+    identifiers: { slug: mcp }
+    attrs:
+      name: Claude assistant
+      slug: mcp
+      provider: !KeyOf provider-mcp
+      meta_launch_url: blank://blank
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mcp]], group: !Find [authentik_core.group, [name, admins]] }
+    attrs: { order: 0 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mcp]], group: !Find [authentik_core.group, [name, authentik Admins]] }
+    attrs: { order: 1 }

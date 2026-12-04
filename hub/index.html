@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>OSS Cloud</title>
+  <meta name="description" content="All your workspaces in one place.">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f7f9">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1420">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <!-- Appearance, before the first paint. -->
+  <script src="/appearance.js"></script>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/hub.css">
+</head>
+<body>
+  <!-- Skip links: the first Tab stop. The open workspace's
+       own (its launcher sends them) plus the hub's: notifications, and the
+       corner switcher while it shows. Filled in by hub.js. -->
+  <nav class="skip" id="skip" aria-label="Skip links"><ul id="skip-list"></ul></nav>
+
+  <!-- No bar of its own: each workspace's launcher fills the window, and the
+       top icon of its rail switches workspace (by postMessage to the hub).
+       This corner switcher only shows while a workspace is on its sign-in
+       page, which has no rail. -->
+  <div class="corner" id="corner" hidden>
+    <button type="button" class="ws" id="corner-btn" aria-haspopup="true" aria-expanded="false" aria-controls="corner-menu"></button>
+    <div class="cmenu" id="corner-menu" hidden>
+      <div id="corner-list"></div>
+      <button type="button" class="citem" id="corner-add"><span class="ws mini plus" aria-hidden="true">+</span>Add a workspace</button>
+    </div>
+  </div>
+
+  <main class="stage" id="stage">
+    <!-- Shown when no workspace has been added yet. -->
+    <section class="welcome" id="welcome" hidden>
+      <div class="card">
+        <img src="/icons/icon-192.png" alt="" width="56" height="56">
+        <h1>Welcome to OSS Cloud</h1>
+        <p>Add the workspaces you belong to. You sign in to each one once, then switch between them here.</p>
+        <form class="add-form" data-add autocomplete="off">
+          <label for="welcome-id">Workspace address</label>
+          <div class="addr"><input id="welcome-id" name="id" required maxlength="31" spellcheck="false" autocapitalize="off" placeholder="your-company" pattern="[a-zA-Z0-9][a-zA-Z0-9\-]{0,30}"><span class="suffix"></span></div>
+          <p class="err" role="alert" hidden></p>
+          <button type="submit" class="primary">Continue</button>
+        </form>
+      </div>
+    </section>
+    <div class="frames" id="frames"></div>
+  </main>
+
+  <!-- In-app notifications: shown on top of whatever app is open, in any
+       workspace, while the hub is in front. -->
+  <section class="toasts" id="toasts" aria-live="polite" aria-label="Notifications"></section>
+
+  <dialog class="sheet" id="add-dlg" aria-labelledby="add-title">
+    <form method="dialog" class="x-form"><button class="x" aria-label="Close">×</button></form>
+    <h2 id="add-title">Add a workspace</h2>
+    <form class="add-form" data-add autocomplete="off">
+      <label for="dlg-id">Workspace address</label>
+      <div class="addr"><input id="dlg-id" name="id" required maxlength="31" spellcheck="false" autocapitalize="off" placeholder="your-company" pattern="[a-zA-Z0-9][a-zA-Z0-9\-]{0,30}"><span class="suffix"></span></div>
+      <p class="err" role="alert" hidden></p>
+      <button type="submit" class="primary">Add</button>
+    </form>
+    <div id="manage" hidden>
+      <h3>Your workspaces</h3>
+      <ul class="manage" id="manage-list"></ul>
+      <p class="hint">Removing a workspace only takes it off this list. To sign out, use Sign out inside it first.</p>
+    </div>
+  </dialog>
+
+  <!-- Notifications: shown when a launcher's "Turn on notifications" can't
+       ask the browser itself (the click didn't reach the hub as a gesture), or
+       when they're blocked. -->
+  <dialog class="sheet" id="notify-dlg" aria-labelledby="notify-title">
+    <form method="dialog" class="x-form"><button class="x" aria-label="Close">×</button></form>
+    <h2 id="notify-title">Notifications</h2>
+    <p id="notify-text">Get a notification on this device for direct messages and mentions, in every workspace here, even when OSS Cloud is closed.</p>
+    <!-- Blocked: steps to allow them, filled in by hub.js. -->
+    <div id="notify-fix" hidden>
+      <p id="notify-fix-lead"></p>
+      <div id="notify-groups"></div>
+      <button type="button" class="primary" id="notify-check">Check again</button>
+      <p class="err" id="notify-still" role="alert" hidden></p>
+    </div>
+    <button type="button" class="primary" id="notify-on">Turn on notifications</button>
+    <p class="hint" id="notify-hint"></p>
+  </dialog>
+
+  <script src="/hub.js" defer></script>
+</body>
+</html>

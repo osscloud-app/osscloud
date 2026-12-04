@@ -1,0 +1,288 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "New upstream versions as pull requests (docs/UPDATES.md). Nothing merges by itself.",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard",
+    ":disableRateLimiting"
+  ],
+  "timezone": "UTC",
+  "schedule": [
+    "before 7am on monday"
+  ],
+  "labels": [
+    "upgrade"
+  ],
+  "automerge": false,
+  "separateMajorMinor": true,
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "labels": [
+      "security"
+    ],
+    "schedule": [
+      "at any time"
+    ],
+    "prPriority": 10
+  },
+  "enabledManagers": [
+    "custom.regex",
+    "docker-compose",
+    "github-actions"
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "versions.env: each image version, named by the renovate comment above it",
+      "managerFilePatterns": [
+        "/^versions\\.env$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)( versioning=(?<versioning>\\S+))?\\n[A-Z0-9_]+=(?<currentValue>\\S+)"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "Front door: Caddy (compose defaults and the Dockerfile's ARG)",
+      "managerFilePatterns": [
+        "/^edge/compose\\.yaml$/",
+        "/^edge/Dockerfile$/"
+      ],
+      "matchStrings": [
+        "\\$\\{EDGE_CADDY_VERSION:-(?<currentValue>[0-9.]+)\\}",
+        "ARG CADDY_VERSION=(?<currentValue>[0-9.]+)"
+      ],
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "caddy"
+    },
+    {
+      "customType": "regex",
+      "description": "Front door: Caddy's Cloudflare DNS plugin",
+      "managerFilePatterns": [
+        "/^edge/compose\\.yaml$/",
+        "/^edge/Dockerfile$/"
+      ],
+      "matchStrings": [
+        "\\$\\{CADDY_DNS_CLOUDFLARE_VERSION:-(?<currentValue>v[0-9.]+)\\}",
+        "ARG CADDY_DNS_CLOUDFLARE_VERSION=(?<currentValue>v[0-9.]+)"
+      ],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "caddy-dns/cloudflare"
+    },
+    {
+      "customType": "regex",
+      "description": "Notetaker: Node (its own compose project, so not in versions.env)",
+      "managerFilePatterns": [
+        "/^notetaker/compose\\.yaml$/"
+      ],
+      "matchStrings": [
+        "image: node:\\$\\{NODE_VERSION:-(?<currentValue>[^}]+)\\}"
+      ],
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "node"
+    },
+    {
+      "customType": "regex",
+      "description": "Notetaker: whisper.cpp (speech to text), its release tag and that tag's commit",
+      "managerFilePatterns": [
+        "/^notetaker/whisper/Dockerfile$/"
+      ],
+      "matchStrings": [
+        "ARG WHISPER_CPP_VERSION=(?<currentValue>v[0-9.]+)\\nARG WHISPER_CPP_COMMIT=(?<currentDigest>[0-9a-f]{40})"
+      ],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "ggml-org/whisper.cpp"
+    },
+    {
+      "customType": "regex",
+      "description": "Phone: Asterisk (22 LTS), from its release tarball; update ASTERISK_SHA256 from downloads.asterisk.org's .sha256 in the same change, or the build stops",
+      "managerFilePatterns": [
+        "/^phone/asterisk/Dockerfile$/"
+      ],
+      "matchStrings": [
+        "ARG ASTERISK_VERSION=(?<currentValue>22\\.[0-9]+\\.[0-9]+)"
+      ],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "asterisk/asterisk",
+      "versioningTemplate": "regex:^(?<major>22)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Notetaker: the Attendee commit (an example; each server's notetaker/.env has its own)",
+      "managerFilePatterns": [
+        "/^notetaker/\\.env\\.example$/"
+      ],
+      "matchStrings": [
+        "ATTENDEE_REF=(?<currentDigest>[0-9a-f]{7,40})"
+      ],
+      "datasourceTemplate": "git-refs",
+      "depNameTemplate": "attendee",
+      "packageNameTemplate": "https://github.com/attendee-labs/attendee",
+      "currentValueTemplate": "main"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Majors wait for a click on the dependency dashboard",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "dependencyDashboardApproval": true,
+      "addLabels": [
+        "major"
+      ]
+    },
+    {
+      "description": "Database and queue majors need a dump and restore: never proposed",
+      "matchDepNames": [
+        "postgres",
+        "mysql",
+        "valkey/valkey",
+        "rabbitmq",
+        "redis"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Keep each image's variant (alpine, apache, -cpu)",
+      "matchDatasources": [
+        "docker"
+      ],
+      "versioning": "docker"
+    },
+    {
+      "description": "Images: propose a tag a day after it's pushed; registries without push dates (ghcr.io) aren't held",
+      "matchDatasources": [
+        "docker"
+      ],
+      "minimumReleaseAge": "1 day",
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
+      "description": "Node: even (LTS) majors only",
+      "matchDepNames": [
+        "node"
+      ],
+      "allowedVersions": "/^\\d*[02468]\\./"
+    },
+    {
+      "description": "nginx: stable (even) minors only",
+      "matchDepNames": [
+        "nginx"
+      ],
+      "allowedVersions": "/^1\\.\\d*[02468]\\./"
+    },
+    {
+      "description": "Apps whose tables provisioning reads",
+      "matchDepNames": [
+        "documenso/documenso",
+        "makeplane/plane-backend",
+        "twentycrm/twenty",
+        "ghcr.io/goauthentik/server"
+      ],
+      "addLabels": [
+        "provisioning"
+      ],
+      "prBodyNotes": [
+        "**Before merging** (docs/UPDATES.md): provisioning reads this app's own tables. Run `node --test 'stack/n8n/provisioning/test/*.test.js'`, check the adapter's tables in the new version, and run `scripts/setup-provisioning.sh --sync-now` on the canary after the release."
+      ]
+    },
+    {
+      "matchDepNames": [
+        "makeplane/plane-backend"
+      ],
+      "prBodyNotes": [
+        "**Plane:** all eight images use this tag. Compare the image's Caddyfile with `stack/plane/web.Caddyfile`."
+      ]
+    },
+    {
+      "description": "Valkey: the workspaces' (versions.env) and the notetaker's in one pull request",
+      "matchDepNames": [
+        "valkey/valkey"
+      ],
+      "groupName": "valkey"
+    },
+    {
+      "matchDepNames": [
+        "rabbitmq"
+      ],
+      "prBodyNotes": [
+        "**RabbitMQ (Plane's queue):** Plane's Celery needs `transient_nonexcl_queues` allowed (`stack/plane/rabbitmq.conf`). Check that this release still has the setting, then on the canary see that `plane-worker` logs `ready` and not `transient_nonexcl_queues`."
+      ]
+    },
+    {
+      "matchDepNames": [
+        "twentycrm/twenty"
+      ],
+      "prBodyNotes": [
+        "**Twenty:** re-test the custom Twenty Apps on the canary (docs/OPERATIONS.md, Patching)."
+      ]
+    },
+    {
+      "matchDepNames": [
+        "mattermost/mattermost-team-edition",
+        "ghcr.io/goauthentik/server"
+      ],
+      "prBodyNotes": [
+        "**Sign-in:** `stack/sso-bridge/bridge.mjs` and the `sso_probe` snippet copy this app's internals; sign in to Chat and Projects on the canary."
+      ]
+    },
+    {
+      "matchDepNames": [
+        "caddy",
+        "caddy-dns/cloudflare"
+      ],
+      "matchFileNames": [
+        "edge/**"
+      ],
+      "groupName": "front door Caddy",
+      "addLabels": [
+        "front-door"
+      ]
+    },
+    {
+      "description": "The notetaker's Whisper image is built here, not pulled",
+      "matchDepNames": [
+        "oss-notetaker-whisper"
+      ],
+      "enabled": false
+    },
+    {
+      "matchDepNames": [
+        "ggml-org/whisper.cpp"
+      ],
+      "addLabels": [
+        "notetaker"
+      ],
+      "prBodyNotes": [
+        "**Notetaker's Whisper (whisper.cpp):** check the release notes for changes to the server's options or its `verbose_json` answer (segments with `words`, `no_speech_prob`, `avg_logprob`), which `fromWhisper()` in `notetaker/gateway/gateway.mjs` reads. On the server, `scripts/notetaker-sync.sh` rebuilds it; then check that the next meeting gets its transcript."
+      ]
+    },
+    {
+      "matchDepNames": [
+        "attendee"
+      ],
+      "matchFileNames": [
+        "notetaker/**"
+      ],
+      "addLabels": [
+        "notetaker"
+      ],
+      "prBodyNotes": [
+        "**Notetaker:** the patches in `notetaker/attendee-patches/` must still apply. On the server: set ATTENDEE_REF in notetaker/.env, then `scripts/notetaker-sync.sh` (docs/NOTETAKER.md)."
+      ]
+    },
+    {
+      "description": "Pin workflow actions by commit",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "pinDigests": true,
+      "groupName": "workflow actions"
+    }
+  ]
+}

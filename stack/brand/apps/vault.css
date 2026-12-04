@@ -1,0 +1,45 @@
+/* Passwords (Vaultwarden 1.37's web vault, Bitwarden's components): its
+   primary colour (buttons, links, focus; "r g b"), the text on it, its
+   newer brand scale (hex), and the font. The vault switches with
+   .theme_dark on <html>. */
+:root {
+  --color-primary-100: var(--oss-light-tint-rgb-sp);
+  --color-primary-300: var(--oss-light-focus-rgb-sp);
+  --color-primary-600: var(--oss-light-primary-rgb-sp);
+  --color-primary-700: var(--oss-light-primary-hover-rgb-sp);
+  --color-text-contrast: var(--oss-light-on-primary-rgb-sp);
+  --color-brand-050: color-mix(in srgb, var(--oss-light-primary) 6%, #fff);
+  --color-brand-100: color-mix(in srgb, var(--oss-light-primary) 14%, #fff);
+  --color-brand-200: color-mix(in srgb, var(--oss-light-primary) 26%, #fff);
+  --color-brand-300: color-mix(in srgb, var(--oss-light-primary) 45%, #fff);
+  --color-brand-400: color-mix(in srgb, var(--oss-light-primary) 65%, #fff);
+  --color-brand-500: color-mix(in srgb, var(--oss-light-primary) 85%, #fff);
+  --color-brand-600: var(--oss-light-primary);
+  --color-brand-700: var(--oss-light-primary-hover);
+  --color-brand-700-rgb: var(--oss-light-primary-hover-rgb);
+  --color-brand-800: color-mix(in srgb, var(--oss-light-primary-hover) 80%, #000);
+  --color-brand-800-rgb: var(--oss-light-primary-hover-rgb);
+}
+:root.theme_dark, .theme_dark {
+  --color-primary-100: var(--oss-dark-tint-rgb-sp);
+  --color-primary-300: var(--oss-dark-focus-rgb-sp);
+  --color-primary-600: var(--oss-dark-primary-rgb-sp);
+  --color-primary-700: var(--oss-dark-primary-hover-rgb-sp);
+  --color-text-contrast: var(--oss-dark-on-primary-rgb-sp);
+  --color-brand-600: var(--oss-dark-primary);
+  --color-brand-700: var(--oss-dark-primary-hover);
+  --color-brand-700-rgb: var(--oss-dark-primary-hover-rgb);
+}
+body { font-family: var(--oss-font); }
+/* Corners: Bitwarden's Tailwind classes (tw- prefix) have fixed sizes;
+   body in front so these win whatever the load order. Fully round shapes
+   (tw-rounded-full) keep theirs. */
+body .tw-rounded-sm { border-radius: var(--oss-radius-sm); }
+body .tw-rounded, body .tw-rounded-md { border-radius: var(--oss-radius); }
+body .tw-rounded-lg, body .tw-rounded-xl { border-radius: var(--oss-radius-lg); }
+body .tw-rounded-2xl, body .tw-rounded-3xl { border-radius: var(--oss-radius-xl); }
+/* Its forced variants (!tw-rounded-2xl on cards) are !important. */
+body [class~="!tw-rounded-sm"] { border-radius: var(--oss-radius-sm) !important; }
+body :is([class~="!tw-rounded"], [class~="!tw-rounded-md"]) { border-radius: var(--oss-radius) !important; }
+body :is([class~="!tw-rounded-lg"], [class~="!tw-rounded-xl"]) { border-radius: var(--oss-radius-lg) !important; }
+body :is([class~="!tw-rounded-2xl"], [class~="!tw-rounded-3xl"]) { border-radius: var(--oss-radius-xl) !important; }

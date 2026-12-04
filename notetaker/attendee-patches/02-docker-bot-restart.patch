@@ -1,0 +1,55 @@
+diff --git a/bots/tasks/restart_bot_pod_task.py b/bots/tasks/restart_bot_pod_task.py
+index fab7136..802ddf8 100644
+--- a/bots/tasks/restart_bot_pod_task.py
++++ b/bots/tasks/restart_bot_pod_task.py
+@@ -1,4 +1,5 @@
+ import logging
++import os
+ import time
+ 
+ from celery import shared_task
+@@ -34,6 +35,24 @@ def restart_bot_pod(self, bot_id):
+         logger.info(f"Bot {bot_id} is not in JOINING or STAGED state and was not asked to leave before joining, so not restarting pod")
+         return
+ 
++    # oss-notetaker patch: in Docker mode (LAUNCH_BOT_METHOD
++    # docker-compose-multi-host) there is no Kubernetes; launch a fresh bot
++    # container through the launcher queue instead, as the first launch did.
++    if os.getenv("LAUNCH_BOT_METHOD") == "docker-compose-multi-host":
++        from bots.tasks.run_bot_in_ephemeral_container_task import run_bot_in_ephemeral_container
++
++        last_bot_event.requested_bot_action_taken_at = None
++        if "pod_recreations" not in last_bot_event.metadata:
++            last_bot_event.metadata["pod_recreations"] = []
++        last_bot_event.metadata["pod_recreations"].append(int(time.time()))
++        last_bot_event.save()
++        bot.first_heartbeat_timestamp = None
++        bot.last_heartbeat_timestamp = None
++        bot.save()
++        run_bot_in_ephemeral_container.apply_async(args=[bot.id], queue="bot_launcher_vm")
++        logger.info(f"Relaunched bot {bot_id} in a new Docker container")
++        return
++
+     # Initialize kubernetes client
+     try:
+         config.load_incluster_config()
+diff --git a/bots/tasks/run_bot_in_ephemeral_container_task.py b/bots/tasks/run_bot_in_ephemeral_container_task.py
+index d12bd62..b992735 100644
+--- a/bots/tasks/run_bot_in_ephemeral_container_task.py
++++ b/bots/tasks/run_bot_in_ephemeral_container_task.py
+@@ -107,6 +107,15 @@ def run_bot_in_ephemeral_container(self, bot_id: int):
+         host_code_path = os.getenv("BOT_HOST_CODE_PATH", "/opt/attendee")
+         volumes = {host_code_path: {"bind": "/attendee", "mode": "rw"}}
+ 
++        # oss-notetaker patch: a relaunch (restart_bot_pod in Docker mode, after
++        # Google turned the bot away) reuses the container name; remove the
++        # previous container of this bot first.
++        try:
++            client.containers.get(container_name).remove(force=True)
++            logger.info(f"Removed the previous container {container_name} before relaunching bot {bot_id}")
++        except docker.errors.NotFound:
++            pass
++
+         # Launch ephemeral container
+         container = client.containers.run(
+             image=image,

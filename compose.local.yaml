@@ -1,0 +1,70 @@
+# LOCAL DEV ONLY: enabled by scripts/trust-local-ca.sh through COMPOSE_FILE.
+# Lets apps that call https://<auth host> server-side trust Caddy's local CA.
+# Never use this file in production.
+
+services:
+  documenso:
+    environment:
+      NODE_EXTRA_CA_CERTS: /etc/stack-ca/root.crt
+    volumes:
+      - ./stack/local-ca/root.crt:/etc/stack-ca/root.crt:ro
+
+  # Cal.com is amd64-only; on Apple silicon it runs under Rosetta (Colima:
+  # `colima start --vz-rosetta`; Docker Desktop: its Rosetta setting). The
+  # limit adds ~0.5 GB to stack/calcom.yaml's 2g for Rosetta.
+  calcom:
+    mem_limit: 2560m
+
+  # Plane's GitLab login calls https://<auth host>/sso-bridge server-side
+  # (sso-bridge).
+  plane-api:
+    environment:
+      REQUESTS_CA_BUNDLE: /etc/stack-ca/ca-bundle.crt
+    volumes:
+      - ./stack/local-ca/ca-bundle.crt:/etc/stack-ca/ca-bundle.crt:ro
+
+  invoiceninja:
+    volumes:
+      - ./stack/local-ca/ca-bundle.crt:/etc/ssl/certs/ca-certificates.crt:ro
+
+  # Vaultwarden fetches Authentik's OIDC discovery and tokens server-side.
+  vaultwarden:
+    volumes:
+      - ./stack/local-ca/ca-bundle.crt:/etc/ssl/certs/ca-certificates.crt:ro
+
+  # Teable fetches Authentik's OIDC tokens server-side, and
+  # scripts/setup-tables.sh signs in through https://<auth host> from its
+  # container.
+  teable:
+    environment:
+      NODE_EXTRA_CA_CERTS: /etc/stack-ca/root.crt
+    volumes:
+      - ./stack/local-ca/root.crt:/etc/stack-ca/root.crt:ro
+
+  # Libredesk fetches Authentik's OIDC discovery and tokens server-side (Go
+  # uses the system bundle).
+  helpdesk:
+    volumes:
+      - ./stack/local-ca/ca-bundle.crt:/etc/ssl/certs/ca-certificates.crt:ro
+
+  # Shares Invoice Ninja's network namespace and forwards 127.0.0.1:443 to
+  # Caddy, where its curl sends any *.localhost name. Only relevant to the
+  # .localhost dev domain.
+  invoiceninja-localhost-443:
+    image: alpine/socat:1.8.1.3
+    profiles: [invoice]
+    network_mode: service:invoiceninja
+    restart: unless-stopped
+    mem_limit: 16m
+    command: ["TCP-LISTEN:443,bind=127.0.0.1,fork,reuseaddr", "TCP:${AUTH_HOST}:443"]
+    depends_on: [invoiceninja]
+
+  # Same for Vaultwarden: its HTTP client also maps *.localhost to loopback.
+  vaultwarden-localhost-443:
+    image: alpine/socat:1.8.1.3
+    profiles: [vault]
+    network_mode: service:vaultwarden
+    restart: unless-stopped
+    mem_limit: 16m
+    command: ["TCP-LISTEN:443,bind=127.0.0.1,fork,reuseaddr", "TCP:${AUTH_HOST}:443"]
+    depends_on: [vaultwarden]

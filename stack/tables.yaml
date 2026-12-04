@@ -1,0 +1,111 @@
+# Tables: Teable (community edition), spreadsheet-style databases with
+# views, forms and an API. Profile: tables. Host TABLES_HOST (tables.<domain>).
+#
+# Caddy gates the host (Authentik plus People's Tables access); Teable then
+# signs the person in with its own Authentik OIDC client (stack-sso.yaml,
+# client "tables"). Its password and sign-up pages are off.
+#
+# scripts/setup-tables.sh makes the database, the service account (instance
+# admin), the one space and n8n's API token. People's Tables access sets
+# space membership through n8n (adapter teable). Data is in the workspace's
+# Postgres (database "teable"); attachments are in the tables_assets volume.
+#
+# tables-check: with TABLES_TURNSTILE_SITE_KEY and _SECRET_KEY set, a shared
+# form first shows a Cloudflare Turnstile check, and Caddy refuses a form
+# submit without the pass it gives.
+
+services:
+  teable:
+    image: ghcr.io/teableio/teable-community:${TABLES_VERSION}
+    profiles: [tables]
+    restart: unless-stopped
+    user: nodejs
+    mem_limit: 1536m
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp, "/app/.temporary:mode=1777"]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    environment:
+      TZ: UTC
+      PUBLIC_ORIGIN: https://${TABLES_HOST}
+      SECRET_KEY: ${TABLES_SESSION_SECRET}
+      PRISMA_DATABASE_URL: postgresql://teable:${TABLES_DB_PASSWORD}@postgres:5432/teable
+      BACKEND_CACHE_REDIS_URI: redis://tables-redis:6379/0
+      # Sign-in through Authentik only.
+      SOCIAL_AUTH_PROVIDERS: oidc
+      PASSWORD_LOGIN_DISABLED: "true"
+      BACKEND_OIDC_ISSUER: https://${AUTH_HOST}/application/o/tables/
+      BACKEND_OIDC_AUTHORIZATION_URL: https://${AUTH_HOST}/application/o/authorize/
+      BACKEND_OIDC_TOKEN_URL: https://${AUTH_HOST}/application/o/token/
+      BACKEND_OIDC_USER_INFO_URL: https://${AUTH_HOST}/application/o/userinfo/
+      BACKEND_OIDC_CLIENT_ID: tables
+      BACKEND_OIDC_CLIENT_SECRET: ${TABLES_OIDC_SECRET}
+      BACKEND_OIDC_CALLBACK_URL: https://${TABLES_HOST}/api/auth/oidc/callback
+      BACKEND_OIDC_OTHER: '{"scope": ["openid", "email", "profile"]}'
+      # No update check, and no API docs file written into the read-only image.
+      CHECKPOINT_DISABLE: "1"
+      API_DOC_DISENABLED: "true"
+    volumes:
+      - tables_assets:/app/.assets
+    # tables: Redis. default: Postgres, the auth host (through the front
+    # door) and the AI provider.
+    networks: [default, tables]
+    depends_on:
+      postgres: { condition: service_healthy }
+      tables-redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+
+  tables-redis:
+    image: valkey/valkey:${VALKEY_VERSION}
+    profiles: [tables]
+    restart: unless-stopped
+    mem_limit: 160m
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    # Cache and job queues: nothing on disk.
+    command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    networks: [tables]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Turnstile check in front of shared forms (stack/tables-check/check.mjs).
+  # Without both keys it lets everything through.
+  tables-check:
+    image: node:${NODE_VERSION}
+    profiles: [tables]
+    restart: unless-stopped
+    mem_limit: 64m
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    user: "1000:1000"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    command: ["node", "/app/check.mjs"]
+    environment:
+      TURNSTILE_SITE_KEY: ${TABLES_TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TABLES_TURNSTILE_SECRET_KEY:-}
+      TEABLE_URL: http://teable:3000
+    volumes:
+      - ./stack/tables-check/check.mjs:/app/check.mjs:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  tables_assets:

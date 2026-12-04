@@ -1,0 +1,119 @@
+# rooms: deal rooms (rooms profile), a small website per deal at
+# https://<ROOMS_HOST>. Customers open a room's link with their work email; the sales
+# team makes and publishes rooms at /manage, or through Claude.
+# One process, no npm dependencies, on the stock Node image. docs/apps/rooms.md.
+
+services:
+  rooms:
+    image: node:${NODE_VERSION}
+    profiles: [rooms]
+    restart: unless-stopped
+    mem_limit: 384m
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    user: "1000:1000"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    command: ["node", "/app/server.mjs"]
+    environment:
+      ROOMS_HOST: ${ROOMS_HOST:-rooms.${DOMAIN}}
+      # Sent by Caddy (after the sign-in gate) and the assistant.
+      ROOMS_API_KEY: ${ROOMS_API_KEY:-}
+      COMPANY_NAME: ${COMPANY_NAME:-}
+      ROOMS_MAX_PDF_MB: ${ROOMS_MAX_PDF_MB:-30}
+      ROOMS_MAX_VIDEO_MB: ${ROOMS_MAX_VIDEO_MB:-300}
+      # An Anthropic API key turns on the editor's AI tab.
+      ROOMS_ANTHROPIC_API_KEY: ${ROOMS_ANTHROPIC_API_KEY:-}
+      ROOMS_AI_MODEL: ${ROOMS_AI_MODEL:-claude-opus-5-5}
+      # An OpenAI key lets the AI tab make pictures (OpenAI's image API).
+      ROOMS_OPENAI_API_KEY: ${ROOMS_OPENAI_API_KEY:-}
+      ROOMS_OPENAI_IMAGE_MODEL: ${ROOMS_OPENAI_IMAGE_MODEL:-gpt-image-2}
+      ROOMS_OPENAI_IMAGE_QUALITY: ${ROOMS_OPENAI_IMAGE_QUALITY:-medium}
+      ROOMS_AI_PICTURES_PER_DAY: ${ROOMS_AI_PICTURES_PER_DAY:-20}
+      # The workspace's other apps; an empty key leaves that part off.
+      # CRM (Twenty): deal links, notes and tasks on the deal's timeline,
+      # stages moved forward, rooms archived when a deal is Won or Lost.
+      TWENTY_API_KEY: ${TWENTY_API_KEY:-}
+      CRM_HOST: ${CRM_HOST:-crm.${DOMAIN}}
+      ROOMS_CRM_STAGE_ON_PUBLISH: ${ROOMS_CRM_STAGE_ON_PUBLISH:-PROPOSAL}
+      ROOMS_CRM_STAGE_ON_SIGN: ${ROOMS_CRM_STAGE_ON_SIGN:-CUSTOMER}
+      ROOMS_CRM_WON_STAGES: ${ROOMS_CRM_WON_STAGES:-CUSTOMER}
+      ROOMS_CRM_LOST_STAGES: ${ROOMS_CRM_LOST_STAGES:-LOST}
+      # Chat (Mattermost): the Deal rooms bot (scripts/setup-rooms.sh).
+      ROOMS_CHAT_BOT_TOKEN: ${ROOMS_CHAT_BOT_TOKEN:-}
+      # A system admin's token, only for people's sidebar sections
+      # (setup-rooms.sh sets it; empty with ROOMS_CHAT_SECTIONS=off).
+      ROOMS_CHAT_SECTIONS_TOKEN: ${ROOMS_CHAT_SECTIONS_TOKEN:-}
+      # Largest file a customer can send to Chat from the room (MB), and the
+      # most a room can send in a day. Above 100 MB, also raise Chat's file
+      # size limit and the rooms site's /r/*/upload limit in caddy/Caddyfile.
+      ROOMS_CHAT_FILE_MB: ${ROOMS_CHAT_FILE_MB:-100}
+      ROOMS_CHAT_FILES_MB_DAY: ${ROOMS_CHAT_FILES_MB_DAY:-500}
+      ROOMS_CHAT_COMMAND_TOKEN: ${ROOMS_CHAT_COMMAND_TOKEN:-}
+      # Every room's invoice and payment news in one private channel (off = none).
+      ROOMS_PAYMENTS_CHANNEL: ${ROOMS_PAYMENTS_CHANNEL:-payments}
+      # Booking's schedules, read only (rooms_calcom; setup-rooms.sh).
+      ROOMS_CALCOM_DB_PASSWORD: ${ROOMS_CALCOM_DB_PASSWORD:-}
+      # Support questions to the help desk (setup-rooms.sh): the Deal rooms
+      # user's API key, the email inbox they go to, and the secret its
+      # webhook signs answers with.
+      HELPDESK_HOST: ${HELPDESK_HOST:-support.${DOMAIN}}
+      ROOMS_HELPDESK_TOKEN: ${ROOMS_HELPDESK_TOKEN:-}
+      ROOMS_HELPDESK_INBOX: ${ROOMS_HELPDESK_INBOX:-}
+      ROOMS_HELPDESK_WEBHOOK_SECRET: ${ROOMS_HELPDESK_WEBHOOK_SECRET:-}
+      # off: no chat box in any room, whatever each room says.
+      ROOMS_CHAT: ${ROOMS_CHAT:-on}
+      ROOMS_CHAT_TEAM: ${ROOMS_CHAT_TEAM:-}
+      CHAT_HOST: ${CHAT_HOST:-chat.${DOMAIN}}
+      # Email marketing's public host: its asset and media links are read from
+      # the app on the workspace network.
+      MKT_HOST: ${MKT_HOST:-}
+      # Sign (Documenso) and Invoices (Invoice Ninja): Accept and sign.
+      DOCUMENSO_API_TOKEN: ${DOCUMENSO_API_TOKEN:-}
+      SIGN_HOST: ${SIGN_HOST:-sign.${DOMAIN}}
+      INVOICENINJA_ADMIN_EMAIL: ${INVOICENINJA_ADMIN_EMAIL:-}
+      INVOICENINJA_ADMIN_PASSWORD: ${INVOICENINJA_ADMIN_PASSWORD:-}
+      INVOICE_HOST: ${INVOICE_HOST:-billing.${DOMAIN}}
+      # Email to customers (chat replies they missed), through the
+      # workspace's SMTP server; no SMTP_HOST, no email.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-}
+      ROOMS_CHAT_EMAIL_WAIT_MIN: ${ROOMS_CHAT_EMAIL_WAIT_MIN:-2}
+      ROOMS_CHAT_EMAIL_GAP_MIN: ${ROOMS_CHAT_EMAIL_GAP_MIN:-15}
+      # The workspace's time zone: working hours when a seller hasn't set theirs.
+      TIME_ZONE: ${TIME_ZONE:-UTC}
+      # Sellers' hours from the Sales setup record, when it lists them.
+      ROOMS_SALES_SETUP_FILE: /sales/sales-setup.json
+      DATA_DIR: /data
+    volumes:
+      - ./stack/rooms:/app:ro
+      # Rooms, their published versions, files and visits.
+      - rooms_data:/data
+      # The Sales setup record, read only; missing until it's written.
+      - sales_setup:/sales:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    # Owned by the container user (a fresh named volume is root's).
+    depends_on:
+      rooms-init: { condition: service_completed_successfully }
+
+  rooms-init:
+    image: node:${NODE_VERSION}
+    profiles: [rooms]
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+    command: ["chown", "1000:1000", "/data"]
+    volumes:
+      - rooms_data:/data
+
+volumes:
+  rooms_data:
+  sales_setup:

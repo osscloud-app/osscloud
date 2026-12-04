@@ -1,0 +1,41 @@
+# sso-bridge: one sign-in for the apps whose free editions have no SSO:
+# a GitLab facade over Authentik for Chat (Mattermost) and
+# Projects (Plane), and the CRM (Twenty) and Booking (Cal.com) sign-ins behind
+# the forward-auth gates.
+# Core (no profile). One file, no npm dependencies, on the stock Node image.
+
+services:
+  sso-bridge:
+    image: node:${NODE_VERSION}
+    restart: unless-stopped
+    mem_limit: 64m
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    user: "1000:1000"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    command: ["node", "/app/bridge.mjs"]
+    environment:
+      AUTH_HOST: ${AUTH_HOST}
+      CRM_HOST: ${CRM_HOST}
+      BOOK_HOST: ${BOOK_HOST}
+      # Chat's client config passes through here (caddy/Caddyfile, Chat host).
+      CHAT_HOST: ${CHAT_HOST}
+      MATTERMOST_URL: http://mattermost:8065
+      CALCOM_URL: http://calcom:3000
+      # New Booking accounts get the brand colour from <id>-caddy's brand file.
+      WORKSPACE_ID: ${WORKSPACE_ID:-}
+      AUTHENTIK_URL: http://authentik-server:9000
+      TWENTY_URL: http://twenty-server:3000
+      # Caddy adds it to /crm/sso; nothing else on the network can mint.
+      BRIDGE_KEY: ${SSO_BRIDGE_KEY:-}
+      # Twenty's login tokens are signed with a key derived from it.
+      TWENTY_APP_SECRET: ${TWENTY_APP_SECRET}
+    volumes:
+      - ./stack/sso-bridge/bridge.mjs:/app/bridge.mjs:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

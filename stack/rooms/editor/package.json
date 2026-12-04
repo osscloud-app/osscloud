@@ -1,0 +1,20 @@
+{
+  "name": "rooms-editor",
+  "private": true,
+  "description": "Builds public/editor.js and public/editor.css (the Puck page editor for deal rooms).",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@puckeditor/core": "0.24.2",
+    "@puckeditor/plugin-heading-analyzer": "0.24.2",
+    "@tanstack/react-table": "9.3.1",
+    "emoji-datasource": "16.0.0",
+    "esbuild": "0.28.2",
+    "pdfjs-dist": "6.5.438",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

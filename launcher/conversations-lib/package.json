@@ -1,0 +1,16 @@
+{
+  "name": "launcher-conversations-lib",
+  "private": true,
+  "description": "Builds launcher/conversations-table.js (the Meetings and Calls tables on the Conversations page: React and TanStack Table).",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@tanstack/react-table": "9.3.1",
+    "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Writes the phone's generated Asterisk config.
+
+    python3 phone/render.py <conf dir> < input.json > phone.json
+
+input.json: {"server": {"publicIp", "tlsPort", "rtpStart", "rtpEnd",
+"wsBind", "wsPort", "host"}, "workspaces": [{"id", "carrier", "notice" (false: none),
+"dialCodes" (extra country codes), "carrierPrefix", "lines": [{"n", "email",
+"user", "secret", "web", "numbers"}]}]}
+
+Writes pjsip.conf, dial.conf, transport-tls.conf, http.conf and rtp.conf into
+the conf dir and prints, for the notetaker gateway, each workspace's browser
+logins: {"<workspace>": {"wsUrl", "lines": {"<email>": {"user", "password",
+"uri", "numbers", "dial"}}}}. "dial" lists [prefix, caller ID number or null
+(refused)], longest prefix first: the call server's rules for that line.
+"""
+import ipaddress
+import json
+import os
+import re
+import sys
+
+WS_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
+EMAIL = re.compile(r"^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
+SUBACCOUNT = re.compile(r"^[A-Za-z0-9._-]{2,64}$")
+HOST = re.compile(r"^([a-z0-9-]+\.)+[a-z0-9-]+$")
+E164 = re.compile(r"^\+[1-9][0-9]{6,14}$")
+NANP = re.compile(r"^\+1[2-9][0-9]{2}[2-9][0-9]{6}$")
+PREFIX = re.compile(r"^[+0-9]{0,4}$")
+# Two-digit country codes; the others are 1 and 7 (one digit) or three digits.
+TWO_DIGIT = set("20 27 30 31 32 33 34 36 39 40 41 43 44 45 46 47 48 49 51 52 53 54 55 56 57 58 "
+                "60 61 62 63 64 65 66 81 82 84 86 90 91 92 93 94 95 98".split())
+SECRET = re.compile(r"^[\x21-\x3a\x3c-\x7e]{8,128}$")  # printable, no ';'
+WEB = re.compile(r"^[0-9a-f]{32,64}$")
+IPV4 = re.compile(r"^([0-9]{1,3}\.){3}[0-9]{1,3}$")
+PRIVATE_NETS = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"]
+
+
+def country_code(digits):
+    """The country code a number's digits (no +) start with."""
+    if digits[:1] in ("1", "7"):
+        return digits[:1]
+    return digits[:2] if digits[:2] in TWO_DIGIT else digits[:3]
+
+
+def read_regions(path):
+    """[(prefix, region or "refuse")] from regions.txt."""
+    out = []
+    with open(path) as f:
+        for line in f:
+            p = line.split("#", 1)[0].split()
+            if p:
+                if len(p) != 2 or not p[0].isdigit():
+                    raise Bad(f"{path}: bad line {line.strip()!r}")
+                out.append((p[0], p[1]))
+    return out
+
+
+def dial_rules(numbers, extra_codes, regions):
+    """[(prefix, caller ID number or None for refused)], longest prefix first."""
+    def region(d):
+        best = max((p for p, _ in regions if d.startswith(p)), key=len, default="")
+        return dict(regions)[best] if best else country_code(d)
+
+    nums = [(n, country_code(n[1:]), region(n[1:])) for n in numbers]
+
+    def pick(rg, cc):
+        for want in (lambda x: x[2] == rg, lambda x: x[1] == cc):
+            for x in nums:
+                if want(x):
+                    return x[0]
+        return numbers[0]
+
+    rules = []
+    for cc in dict.fromkeys([x[1] for x in nums] + list(extra_codes)):
+        base = pick(cc, cc)
+        rules.append((cc, base))
+        for p, rg in regions:
+            if p.startswith(cc):
+                if rg == "refuse":
+                    rules.append((p, None))
+                elif pick(rg, cc) != base:
+                    rules.append((p, pick(rg, cc)))
+    return sorted(rules, key=lambda r: -len(r[0]))
+
+
+def national_pattern(num):
+    """A request URI user regex for a number: +, country code, or 0 before the rest."""
+    cc = country_code(num[1:])
+    return f"([+]?{cc}|0)?{num[1 + len(cc):]}"
+
+
+def pattern(prefix):
+    """An Asterisk pattern for numbers (country code first, no +) starting with prefix."""
+    if prefix.startswith("1"):
+        return "_" + prefix + "1NXXNXXXXXX"[len(prefix):]
+    return "_" + prefix + "X."
+
+
+class Bad(Exception):
+    pass
+
+
+def check(cond, msg):
+    if not cond:
+        raise Bad(msg)
+
+
+def render(data, regions):
+    s = data["server"]
+    check(IPV4.match(s.get("publicIp", "")), "server: publicIp must be an IPv4 address")
+    check(IPV4.match(s.get("wsBind", "")), "server: wsBind must be an IPv4 address")
+    check(HOST.match(s.get("host", "")), "server: host must be a host name")
+    tls_port, rtp_start, rtp_end, ws_port = (int(s[k]) for k in ("tlsPort", "rtpStart", "rtpEnd", "wsPort"))
+    check(1024 <= rtp_start < rtp_end <= 65535 and rtp_end - rtp_start >= 10, "server: bad RTP port range")
+
+    out = {}
+    rtp = f"rtpstart = {rtp_start}\nrtpend = {rtp_end}\n"
+    # A public address: browsers are offered only that one, not the
+    # server's private and tailnet addresses.
+    ip = ipaddress.ip_address(s["publicIp"])
+    if not ip.is_loopback and not any(ip in ipaddress.ip_network(n) for n in PRIVATE_NETS):
+        rtp += "".join(f"ice_blacklist = {n}\n" for n in PRIVATE_NETS)
+    conf = {
+        "transport-tls.conf": f"bind = {s['publicIp']}:{tls_port}\n",
+        "http.conf": f"bindaddr = {s['wsBind']}\nbindport = {ws_port}\n",
+        "rtp.conf": rtp,
+    }
+    pj = ["; Generated by scripts/phone-sync.sh from each workspace's .env; do not edit."]
+    dial = ["; Generated by scripts/phone-sync.sh: each line's dialling rules (phone/regions.txt); do not edit."]
+    seen_ws = set()
+    for w in data["workspaces"]:
+        wid = w.get("id", "")
+        check(WS_ID.match(wid) and wid not in seen_ws, f"bad or repeated workspace id {wid!r}")
+        seen_ws.add(wid)
+        carrier = w.get("carrier", "")
+        check(HOST.match(carrier), f"{wid}: PHONE_CARRIER_SERVER must be a host name (e.g. a carrier server)")
+        notice = "no" if w.get("notice") is False else "yes"
+        extra = list(w.get("dialCodes") or [])
+        for cc in extra:
+            check(cc.isdigit() and country_code(cc + "000000") == cc, f"{wid}: PHONE_DIAL_CODES: {cc!r} isn't a country code")
+        prefix = w.get("carrierPrefix") or ""
+        check(PREFIX.match(prefix), f"{wid}: PHONE_CARRIER_PREFIX must be up to 4 digits or +")
+        lines = {}
+        seen_n, seen_email = set(), set()
+        for ln in w.get("lines", []):
+            n = str(ln.get("n", ""))
+            check(n.isdigit() and n not in seen_n, f"{wid}: bad or repeated line number {n!r}")
+            seen_n.add(n)
+            where = f"{wid}: PHONE_LINE_{n}"
+            email = ln.get("email", "").lower()
+            check(EMAIL.match(email) and email not in seen_email, f"{where}: bad or repeated email")
+            seen_email.add(email)
+            check(SUBACCOUNT.match(ln.get("user", "")), f"{where}: the carrier login must be 2-64 letters, digits, dots, dashes or underscores")
+            check(SECRET.match(ln.get("secret", "")), f"{where}: no carrier password stored (8-128 printable characters, no ';'); use --line-secret")
+            check(WEB.match(ln.get("web", "")), f"{where}: no browser password")
+            numbers = list(dict.fromkeys(ln.get("numbers") or []))
+            check(numbers, f"{where}: needs at least one phone number")
+            for num in numbers:
+                check(E164.match(num) and (not num.startswith("+1") or NANP.match(num)),
+                      f"{where}: {num} isn't a phone number in international format (+, country code, number)")
+            rules = dial_rules(numbers, extra, regions)
+            base = f"{wid}-{n}"
+            dial += ["", f"; {wid}, line {n}", f"[dial-{base}]"]
+            for p, num in rules:
+                if num:
+                    dial += [f"exten => {pattern(p)},1,Set(PHONE_FROM={num})", " same => n,Goto(phone-call,${EXTEN},1)"]
+                else:
+                    dial += [f"exten => {pattern(p)},1,Goto(phone-call,refused,1)"]
+            user = ln["user"]
+            pj += [
+                "",
+                f"; {wid}, line {n}",
+                f"[{base}-line-auth]", "type = auth", "auth_type = userpass",
+                f"username = {user}", f"password = {ln['secret']}",
+                "",
+                f"[{base}-line]", "type = aor", f"contact = sip:{carrier}:{tls_port}", "qualify_frequency = 60",
+                "",
+                f"[{base}-line](line)", f"aors = {base}-line", f"outbound_auth = {base}-line-auth",
+                f"from_domain = {carrier}",
+                f"set_var = PHONE_WS={wid}", f"set_var = PHONE_EMAIL={email}",
+                f"set_var = PHONE_WEB={base}-web", f"set_var = PHONE_LINE={base}-line",
+                f"set_var = PHONE_NOTICE={notice}", f"set_var = PHONE_CC={country_code(numbers[0][1:])}",
+                "",
+                f"[{base}-reg]", "type = registration", "transport = transport-tls",
+                f"outbound_auth = {base}-line-auth",
+                f"server_uri = sip:{carrier}:{tls_port}",
+                f"client_uri = sip:{user}@{carrier}:{tls_port}",
+                "retry_interval = 60", "forbidden_retry_interval = 600", "max_retries = 10000",
+                "expiration = 300", "line = yes", f"endpoint = {base}-line",
+                f"contact_user = {base}-line",
+                "",
+                # Calls from the carrier come to the contact registered above or
+                # to one of the line's numbers, with or without + and the
+                # country code, or with a leading 0 instead.
+                f"[{base}-line-identify]", "type = identify", f"endpoint = {base}-line",
+                f"match_request_uri = /^sips?:({'|'.join([f'{base}-line'] + [national_pattern(d) for d in numbers])})@/",
+                "",
+                f"[{base}-web-auth]", "type = auth", "auth_type = userpass",
+                f"username = {base}-web", f"password = {ln['web']}",
+                "",
+                f"[{base}-web](web-aor)",
+                "",
+                f"[{base}-web](web)", f"aors = {base}-web", f"auth = {base}-web-auth",
+                f"set_var = PHONE_WS={wid}", f"set_var = PHONE_EMAIL={email}",
+                f"set_var = PHONE_DIAL=dial-{base}", f"set_var = PHONE_DIAL_PREFIX={prefix}",
+                f"set_var = PHONE_LINE={base}-line", f"set_var = PHONE_NOTICE={notice}",
+            ]
+            lines[email] = {"user": f"{base}-web", "password": ln["web"],
+                            "uri": f"sip:{base}-web@{s['host']}", "numbers": numbers,
+                            "dial": [[p, num] for p, num in rules]}
+        out[wid] = {"wsUrl": f"wss://{s['host']}/ws", "lines": lines}
+    conf["pjsip.conf"] = "\n".join(pj) + "\n"
+    conf["dial.conf"] = "\n".join(dial) + "\n"
+    return conf, out
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit("usage: render.py <conf dir> < input.json > phone.json")
+    here = os.path.dirname(os.path.abspath(__file__))
+    try:
+        regions = read_regions(os.path.join(here, "regions.txt"))
+        conf, out = render(json.load(sys.stdin), regions)
+    except Bad as e:
+        sys.exit(f"phone: {e}")
+    d = sys.argv[1]
+    os.makedirs(d, exist_ok=True)
+    for name, text in conf.items():
+        tmp = os.path.join(d, name + ".tmp")
+        with open(tmp, "w") as f:
+            f.write(text)
+        os.chmod(tmp, 0o640)
+        os.replace(tmp, os.path.join(d, name))
+    json.dump(out, sys.stdout)
+
+
+if __name__ == "__main__":
+    main()

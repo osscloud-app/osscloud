@@ -1,0 +1,101 @@
+/* tokens.css: the design system shared by the launcher, People, Notetaker
+   and the hub. Pages use these variables, never their own colours, and
+   follow the person's Appearance (Auto follows the device's light or dark
+   setting).
+
+   The --oss-primary… group is the workspace's brand. These are the defaults
+   (launcher/brand.js tokens('#2563eb')); a workspace's own brand replaces
+   them from /.oss-brand/tokens.css, loaded after this file. App colours
+   (launcher/apps.json) are only for app icons, never for controls. */
+:root {
+  color-scheme: light dark;
+
+  --oss-font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --oss-radius-sm: 4px;   /* inputs, chips */
+  --oss-radius: 6px;      /* buttons */
+  --oss-radius-lg: 10px;  /* cards, menus */
+  --oss-radius-xl: 16px;  /* the launcher's glass panels */
+
+  /* Brand */
+  --oss-primary: #2563eb;
+  --oss-primary-hover: #2055ca;
+  --oss-on-primary: #ffffff;
+  --oss-link: #2563eb;
+  --oss-focus: #2563eb;
+  --oss-tint: #e9effd;
+
+  /* Neutrals */
+  --oss-bg: #f6f7f9;
+  --oss-surface: #ffffff;
+  --oss-surface-2: #f3f4f6;
+  --oss-ink: #111827;
+  --oss-ink-2: #4b5563;
+  --oss-ink-3: #6b7280;
+  --oss-line: #e5e7eb;
+  --oss-scrim: rgb(0 0 0 / .4);
+
+  /* Status */
+  --oss-ok: #15803d;   --oss-ok-bg: #dcfce7;
+  --oss-info: #1d4ed8; --oss-info-bg: #dbeafe;
+  --oss-warn: #a16207; --oss-warn-bg: #fef3c7;
+  --oss-bad: #b91c1c;  --oss-bad-bg: #fee2e2;
+  --oss-mute: #4b5563; --oss-mute-bg: #f3f4f6;
+  --oss-alert: #e11d48; /* unread badges */
+}
+
+/* The dark set: when the device is dark, unless the person chose Light, and
+   whenever they chose Dark (Appearance in the person menu:
+   data-oss-appearance on <html>). The two blocks must stay identical (a test
+   checks); without the attribute the page follows the device. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-oss-appearance="light"]) {
+    --oss-primary: #2563eb;
+    --oss-primary-hover: #2055ca;
+    --oss-on-primary: #ffffff;
+    --oss-link: #4e81ef;
+    --oss-focus: #2563eb;
+    --oss-tint: #1a2b51;
+
+    --oss-bg: #0f1420;
+    --oss-surface: #171d2b;
+    --oss-surface-2: #1f2635;
+    --oss-ink: #f3f4f6;
+    --oss-ink-2: #c7cbd3;
+    --oss-ink-3: #9aa1ad;
+    --oss-line: #2a3242;
+    --oss-scrim: rgb(0 0 0 / .6);
+
+    --oss-ok: #86efac;   --oss-ok-bg: #12321f;
+    --oss-info: #93c5fd; --oss-info-bg: #172a4a;
+    --oss-warn: #fcd34d; --oss-warn-bg: #3a2e0c;
+    --oss-bad: #fca5a5;  --oss-bad-bg: #3f1717;
+    --oss-mute: #c7cbd3; --oss-mute-bg: #232a38;
+    --oss-alert: #e11d48;
+  }
+}
+:root[data-oss-appearance="dark"] {
+  --oss-primary: #2563eb;
+  --oss-primary-hover: #2055ca;
+  --oss-on-primary: #ffffff;
+  --oss-link: #4e81ef;
+  --oss-focus: #2563eb;
+  --oss-tint: #1a2b51;
+
+  --oss-bg: #0f1420;
+  --oss-surface: #171d2b;
+  --oss-surface-2: #1f2635;
+  --oss-ink: #f3f4f6;
+  --oss-ink-2: #c7cbd3;
+  --oss-ink-3: #9aa1ad;
+  --oss-line: #2a3242;
+  --oss-scrim: rgb(0 0 0 / .6);
+
+  --oss-ok: #86efac;   --oss-ok-bg: #12321f;
+  --oss-info: #93c5fd; --oss-info-bg: #172a4a;
+  --oss-warn: #fcd34d; --oss-warn-bg: #3a2e0c;
+  --oss-bad: #fca5a5;  --oss-bad-bg: #3f1717;
+  --oss-mute: #c7cbd3; --oss-mute-bg: #232a38;
+  --oss-alert: #e11d48;
+}
+:root[data-oss-appearance="light"] { color-scheme: light; }
+:root[data-oss-appearance="dark"] { color-scheme: dark; }

@@ -1,0 +1,460 @@
+{
+  "id": "content-blog-to-social",
+  "name": "Content · New blog post to social drafts",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "nodes": [
+    {
+      "id": "every",
+      "name": "Every 15 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "manual",
+      "name": "Test run",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "settings",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        100
+      ],
+      "notes": "The company's WordPress address and TryPost's API address (inside the workspace: http://social/api).",
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"wordpress_url\": \"http://wordpress\",\n  \"trypost_api_url\": \"http://social/api\"\n}",
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "since",
+      "name": "Since last check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        100
+      ],
+      "notes": "Remembers the newest post handled (workflow static data, kept only for active runs). A test run looks back 7 days.",
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const state = $getWorkflowStaticData('global');\nconst weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 19);\nreturn [{ json: { after: state.lastPublished || weekAgo } }];"
+      }
+    },
+    {
+      "id": "wpget",
+      "name": "Published posts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        100
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Settings').first().json.wordpress_url }}/wp-json/wp/v2/posts",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wordpressApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "status",
+              "value": "publish"
+            },
+            {
+              "name": "after",
+              "value": "={{ $json.after }}"
+            },
+            {
+              "name": "orderby",
+              "value": "date"
+            },
+            {
+              "name": "order",
+              "value": "asc"
+            },
+            {
+              "name": "per_page",
+              "value": "5"
+            },
+            {
+              "name": "_fields",
+              "value": "id,date,link,slug,title,excerpt,content"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "wordpressApi": {
+          "id": "wordpress-site",
+          "name": "WordPress site"
+        }
+      }
+    },
+    {
+      "id": "each",
+      "name": "One item per post",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const strip = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim();\nconst posts = $input.all().map((i) => i.json).filter((p) => p && p.id);\nreturn posts.map((p) => ({ json: { id: p.id, date: p.date, url: p.link, slug: p.slug || String(p.id), title: strip(p.title && p.title.rendered),\n  prompt: `Title: ${strip(p.title && p.title.rendered)}\\nURL: ${p.link}\\nExcerpt: ${strip(p.excerpt && p.excerpt.rendered)}\\n\\nPost:\\n${strip(p.content && p.content.rendered).slice(0, 12000)}` } }));"
+      }
+    },
+    {
+      "id": "voice",
+      "name": "Brand voice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        770,
+        260
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// The prompt for Claude, with the brand voice (People > Branding) when it is set.\n// Code: stack/n8n/provisioning/social/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst L = load('social/lib.js');\nconst voice = await L.brandVoice({ settings: L.readSettings(fs), request: (o) => this.helpers.httpRequest(o) });\nconst base = \"You turn a just-published blog post into social posts for the business that wrote it.\\nUse only facts from the post. Plain text, no markdown. At most two relevant hashtags per post, none on LinkedIn unless they help. Put the post's URL where it says {url}, exactly once, written as {url}.\\nReturn only a JSON object, no other text, with these keys:\\n- \\\"x\\\": under 240 characters including {url}; one clear point and the link\\n- \\\"linkedin\\\": 500 to 1200 characters; a short hook line, two or three short paragraphs, then {url}\\n- \\\"facebook\\\": 150 to 500 characters; friendly, one question or call to action, then {url}\";\nreturn $input.all().map((i) => ({ json: { ...i.json, system: voice ? `${base}\\n\\n${voice}` : base } }));\n"
+      }
+    },
+    {
+      "id": "claude",
+      "name": "Claude writes the social posts",
+      "type": "@n8n/n8n-nodes-langchain.anthropic",
+      "typeVersion": 1,
+      "position": [
+        880,
+        100
+      ],
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "modelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-opus-5-5"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.prompt }}",
+              "role": "user"
+            }
+          ]
+        },
+        "simplify": true,
+        "options": {
+          "system": "={{ $json.system }}",
+          "maxTokens": 4000
+        }
+      },
+      "credentials": {
+        "anthropicApi": {
+          "id": "anthropic",
+          "name": "Anthropic"
+        }
+      }
+    },
+    {
+      "id": "accts",
+      "name": "TryPost channels",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        100
+      ],
+      "executeOnce": true,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Settings').first().json.trypost_api_url }}/social-accounts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "trypost-api",
+          "name": "TryPost API key"
+        }
+      }
+    },
+    {
+      "id": "plan",
+      "name": "One draft per channel",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        100
+      ],
+      "notes": "x and threads get the X text, linkedin and linkedin-page the LinkedIn text, facebook the Facebook text. Other channels are skipped.",
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const which = { x: 'x', threads: 'x', linkedin: 'linkedin', 'linkedin-page': 'linkedin', facebook: 'facebook' };\n// The blog link with utm_source=<network>, utm_medium=social and utm_campaign=<post slug>.\nconst source = (platform) => String(platform).replace(/-page$/, '').replace(/^instagram-facebook$/, 'instagram');\nconst tagged = (url, platform, slug) => {\n  if (/[?&]utm_[a-z]+=/i.test(url)) return url;\n  const cut = url.indexOf('#');\n  const base = cut < 0 ? url : url.slice(0, cut);\n  const q = `utm_source=${encodeURIComponent(source(platform))}&utm_medium=social&utm_campaign=${encodeURIComponent(slug)}`;\n  return base + (base.includes('?') ? '&' : '?') + q + (cut < 0 ? '' : url.slice(cut));\n};\nconst accts = $('TryPost channels').all().flatMap((i) => i.json.data || (Array.isArray(i.json) ? i.json : [i.json])).filter((a) => a && a.id && a.status === 'connected');\nconst out = [];\n$('Claude writes the social posts').all().forEach((res, idx) => {\n  const post = $('One item per post').all()[idx].json;\n  const text = (res.json.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');\n  const m = text.match(/\\{[\\s\\S]*\\}/);\n  if (!m) throw new Error(`Claude did not return JSON for post ${post.id}`);\n  const v = JSON.parse(m[0]);\n  for (const a of accts) {\n    const key = which[a.platform];\n    if (!key || !v[key]) continue;\n    out.push({ json: { social_account_id: a.id, platform: a.platform, status: 'draft', content: String(v[key]).split('{url}').join(tagged(post.url, a.platform, post.slug)), source: post } });\n  }\n});\nreturn out;"
+      }
+    },
+    {
+      "id": "create",
+      "name": "Create TryPost draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').first().json.trypost_api_url }}/posts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ social_account_id: $json.social_account_id, content: $json.content, status: 'draft' }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "trypost-api",
+          "name": "TryPost API key"
+        }
+      }
+    },
+    {
+      "id": "note",
+      "name": "Note for the team",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Settings').first().json.trypost_api_url + '/posts/' + $json.id + '/notes' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ body: 'Drafted by Claude from the blog post ' + $('One draft per channel').item.json.source.url + '. Check it, then schedule it.' }) }}",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "trypost-api",
+          "name": "TryPost API key"
+        }
+      }
+    },
+    {
+      "id": "remember",
+      "name": "Remember newest post",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const state = $getWorkflowStaticData('global');\nconst dates = $('One item per post').all().map((i) => i.json.date).sort();\nif (dates.length) state.lastPublished = dates[dates.length - 1];\nreturn [{ json: { drafts: $input.all().length, posts: dates.length, last: state.lastPublished || null } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Every 15 minutes": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test run": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Since last check": {
+      "main": [
+        [
+          {
+            "node": "Published posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Published posts": {
+      "main": [
+        [
+          {
+            "node": "One item per post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per post": {
+      "main": [
+        [
+          {
+            "node": "Brand voice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude writes the social posts": {
+      "main": [
+        [
+          {
+            "node": "TryPost channels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TryPost channels": {
+      "main": [
+        [
+          {
+            "node": "One draft per channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One draft per channel": {
+      "main": [
+        [
+          {
+            "node": "Create TryPost draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create TryPost draft": {
+      "main": [
+        [
+          {
+            "node": "Note for the team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Note for the team": {
+      "main": [
+        [
+          {
+            "node": "Remember newest post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Since last check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Brand voice": {
+      "main": [
+        [
+          {
+            "node": "Claude writes the social posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

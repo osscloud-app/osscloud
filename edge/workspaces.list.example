@@ -1,0 +1,15 @@
+# Workspaces on this server, one per line:
+#   <id> <compose project> <domain> [extra host ...]
+#   id       short name (letters, digits, -): the workspace Caddy is <id>-caddy
+#   project  its COMPOSE_PROJECT_NAME (its network is <project>_default)
+#   domain   its DOMAIN; the front door serves <domain> and *.<domain>
+#   extra    hosts on the workspace's own domain that this workspace's .env
+#            uses (SIGN_HOST, INVOICE_HOST, BOOK_HOST, MKT_HOST)
+# Copy to edge/workspaces.list (not in git), then run scripts/edge-sync.sh.
+# scripts/new-workspace.sh adds lines for you.
+#
+# Local:
+acme   acme   acme.example.localhost
+# Production examples:
+# acme   acme   acme.example.com    sign.acme.example billing.acme.example book.acme.example go.acme.example
+# globex globex globex.example.com  sign.globex.example billing.globex.example book.globex.example go.globex.example

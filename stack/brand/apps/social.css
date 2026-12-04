@@ -1,0 +1,41 @@
+/* Social (TryPost 2.1): its shadcn colours (hex), corners and fonts. It
+   switches with .dark on <html> (its own Light / Dark / System setting).
+   Light: buttons use --primary-strong; --primary, --primary-selected and
+   --primary-subtle are pale fills, and brand text uses the darker
+   primary-hover so it reads on them. Dark: buttons use --primary. */
+:root,
+[data-light-theme] {
+  --primary: color-mix(in srgb, var(--oss-light-primary) 12%, #ffffff);
+  --primary-hover: color-mix(in srgb, var(--oss-light-primary) 15%, #ffffff);
+  --primary-strong: var(--oss-light-primary);
+  --primary-strong-foreground: var(--oss-light-on-primary);
+  --primary-subtle: var(--oss-light-tint);
+  --primary-selected: color-mix(in srgb, var(--oss-light-primary) 12%, transparent);
+  --primary-text: var(--oss-light-primary-hover);
+  --primary-text-hover: color-mix(in srgb, var(--oss-light-primary-hover) 85%, #000000);
+  --ring: var(--oss-light-focus);
+  --sidebar-primary: color-mix(in srgb, var(--oss-light-primary) 12%, #ffffff);
+  --sidebar-ring: var(--oss-light-focus);
+  --radius: var(--oss-radius);
+  --font-sans: var(--oss-font);
+  --font-heading: var(--oss-font);
+}
+:root.dark,
+.dark {
+  --primary: var(--oss-dark-primary);
+  --primary-foreground: var(--oss-dark-on-primary);
+  --primary-hover: var(--oss-dark-primary-hover);
+  --primary-strong: var(--oss-dark-primary);
+  --primary-strong-foreground: var(--oss-dark-on-primary);
+  --primary-subtle: var(--oss-dark-tint);
+  --primary-selected: color-mix(in srgb, var(--oss-dark-primary) 20%, transparent);
+  --primary-text: var(--oss-dark-link);
+  --primary-text-hover: var(--oss-dark-primary-hover);
+  --ring: var(--oss-dark-focus);
+  --sidebar-primary: var(--oss-dark-primary);
+  --sidebar-primary-foreground: var(--oss-dark-on-primary);
+  --sidebar-ring: var(--oss-dark-focus);
+  --radius: var(--oss-radius);
+  --font-sans: var(--oss-font);
+  --font-heading: var(--oss-font);
+}

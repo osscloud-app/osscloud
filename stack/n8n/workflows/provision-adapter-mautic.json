@@ -1,0 +1,53 @@
+{
+  "id": "provision-adapter-mautic",
+  "name": "Provision · mautic",
+  "active": false,
+  "nodes": [
+    {
+      "id": "in",
+      "name": "From Sync",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "run",
+      "name": "Run adapter",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Code: stack/n8n/provisioning/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('sync.js').readSettings(fs);\n// list / ensure / deactivate for Email marketing (Mautic): stack/n8n/provisioning/adapters/mautic.js\nconst out = await load('adapters.js').runAdapter(this, 'mautic', $input.all(), { settings });\nreturn out.map((json) => ({ json }));\n"
+      }
+    }
+  ],
+  "connections": {
+    "From Sync": {
+      "main": [
+        [
+          {
+            "node": "Run adapter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "description": "Accounts in Email marketing (Mautic). Called by Provision · Sync; never deletes anyone."
+}

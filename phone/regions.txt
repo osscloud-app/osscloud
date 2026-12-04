@@ -1,0 +1,99 @@
+# Number regions for phone/render.py. A number's region is the longest
+# prefix below that it starts with, or else its country code. A call goes
+# out from the seller's number in the dialled number's region, or else one
+# with the same country code, or else the line's first number. Numbers
+# starting with a "refuse" prefix can't be called.
+#
+# <prefix: country code and the digits after it>  <region, or "refuse">
+
+# +1 is shared by several countries: area codes in Canada.
+1204 CA
+1226 CA
+1236 CA
+1249 CA
+1250 CA
+1257 CA
+1263 CA
+1289 CA
+1306 CA
+1343 CA
+1354 CA
+1365 CA
+1367 CA
+1368 CA
+1382 CA
+1387 CA
+1403 CA
+1416 CA
+1418 CA
+1428 CA
+1431 CA
+1437 CA
+1438 CA
+1450 CA
+1460 CA
+1468 CA
+1474 CA
+1506 CA
+1514 CA
+1519 CA
+1548 CA
+1579 CA
+1581 CA
+1584 CA
+1587 CA
+1604 CA
+1613 CA
+1639 CA
+1647 CA
+1672 CA
+1683 CA
+1705 CA
+1709 CA
+1742 CA
+1753 CA
+1778 CA
+1780 CA
+1782 CA
+1807 CA
+1819 CA
+1825 CA
+1867 CA
+1873 CA
+1879 CA
+1902 CA
+1905 CA
+1942 CA
+
+# +1, refused: Caribbean and Pacific regions, premium-rate and non-geographic codes.
+1242 refuse
+1246 refuse
+1264 refuse
+1268 refuse
+1284 refuse
+1340 refuse
+1345 refuse
+1441 refuse
+1473 refuse
+1600 refuse
+1622 refuse
+1649 refuse
+1658 refuse
+1664 refuse
+1670 refuse
+1671 refuse
+1684 refuse
+1721 refuse
+1758 refuse
+1767 refuse
+1784 refuse
+1787 refuse
+1809 refuse
+1829 refuse
+1849 refuse
+1868 refuse
+1869 refuse
+1876 refuse
+1900 refuse
+1939 refuse
+1976 refuse

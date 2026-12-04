@@ -1,0 +1,24 @@
+# Chat's voice and video calls (Mattermost Calls), production only.
+# Call audio and video don't go through Caddy: browsers and
+# apps send them straight to Mattermost on a port of its own, UDP with TCP as
+# the fallback. Each production workspace turns this file on in its .env,
+# with a port of its own on the server:
+#
+#   COMPOSE_FILE=compose.yaml:compose.calls.yaml
+#   CALLS_PORT=8443               one per workspace (8443, 8444, ...)
+#   CALLS_PUBLIC_IP=203.0.113.10  the server's public IPv4 address
+#
+# scripts/new-workspace.sh sets these. The port must also be open in the
+# server's firewall (ufw), for UDP and TCP.
+
+services:
+  mattermost:
+    ports:
+      - "${CALLS_PORT:?set CALLS_PORT in .env}:${CALLS_PORT}/udp"
+      - "${CALLS_PORT}:${CALLS_PORT}/tcp"
+    environment:
+      # Read by the Calls plugin; they override its System Console settings.
+      MM_CALLS_UDP_SERVER_PORT: ${CALLS_PORT}
+      MM_CALLS_TCP_SERVER_PORT: ${CALLS_PORT}
+      # The address Calls tells browsers to send media to.
+      MM_CALLS_ICE_HOST_OVERRIDE: ${CALLS_PUBLIC_IP:?set CALLS_PUBLIC_IP in .env}

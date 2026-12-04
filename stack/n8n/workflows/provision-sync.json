@@ -1,0 +1,417 @@
+{
+  "id": "provision-sync",
+  "name": "Provision · Sync",
+  "active": false,
+  "nodes": [
+    {
+      "id": "hook",
+      "name": "Authentik changed",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -200
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "authentik-sync",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "6f1b7c52-0d3e-4c7a-9b44-2a6d1f0e8c31",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "prov-webhook-secret",
+          "name": "Provisioning webhook secret"
+        }
+      }
+    },
+    {
+      "id": "settle",
+      "name": "Let Authentik finish",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        -200
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 10,
+        "unit": "seconds"
+      },
+      "webhookId": "9a1e0f33-6c2b-4f7d-8f1e-5b3c2a1d0e9f"
+    },
+    {
+      "id": "hourly",
+      "name": "Every hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "manual",
+      "name": "Run now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "plan",
+      "name": "Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Code: stack/n8n/provisioning/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst sync = load('sync.js');\nconst settings = sync.readSettings(fs);\n// Who should have which app (Authentik), per app in this run.\nreturn await sync.plan(this, $input.all(), { settings });\n"
+      }
+    },
+    {
+      "id": "list",
+      "name": "List accounts",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "mode": "each",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.workflowId }}"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "decide",
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Code: stack/n8n/provisioning/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst sync = load('sync.js');\nconst settings = sync.readSettings(fs);\n// Compare with the apps' accounts; safety rules; one item per action plus a summary.\nreturn sync.decide($('Plan').all(), $input.all(), { settings });\n"
+      }
+    },
+    {
+      "id": "apply",
+      "name": "Apply",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "mode": "each",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.workflowId }}"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "record",
+      "name": "Record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Code: stack/n8n/provisioning/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst sync = load('sync.js');\nconst settings = sync.readSettings(fs);\n// Write each person's status into Authentik; emails to send (if mail is set up).\nconst r = await sync.record(this, $input.all(), { settings, staticData: $getWorkflowStaticData('global') });\nconst mail = settings.mail && settings.mail.enabled;\nconst out = [];\nif (mail) for (const e of r.emails) out.push({ json: { ...e, from: settings.mail.from } });\nif (mail && r.alert) out.push({ json: { ...r.alert, from: settings.mail.from } });\n// People whose app groups changed: end their gate sign-ins (next step).\nfor (const u of r.refresh) out.push({ json: { endSessionsFor: u } });\nif (!out.length) return [{ json: { done: true, written: r.written, acted: r.acted, problems: r.problems } }];\nreturn out;\n"
+      }
+    },
+    {
+      "id": "hasmail",
+      "name": "Email to send?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "has-to",
+              "leftValue": "={{ $json.to }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "mail",
+      "name": "Send email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1920,
+        -100
+      ],
+      "parameters": {
+        "fromEmail": "={{ $json.from }}",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "prov-smtp",
+          "name": "Provisioning email (SMTP)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "hasrefresh",
+      "name": "Sign-ins to refresh?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        220
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "has-user",
+              "leftValue": "={{ $json.endSessionsFor }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "endsess",
+      "name": "End gate sign-ins",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1920,
+        200
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT oss_end_proxy_sessions($1) AS ended",
+        "options": {
+          "queryReplacement": "={{ [$json.endSessionsFor] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "prov-db-authentik",
+          "name": "Authentik gate sign-ins (provisioning)"
+        }
+      },
+      "notes": "Ends this person's sign-ins at the app gate (Caddy forward-auth), so a change to their apps applies at their next page load. Their Authentik sign-in stays: no password needed. The database role may only call this one function (scripts/setup-provisioning.sh).",
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Authentik changed": {
+      "main": [
+        [
+          {
+            "node": "Let Authentik finish",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Let Authentik finish": {
+      "main": [
+        [
+          {
+            "node": "Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every hour": {
+      "main": [
+        [
+          {
+            "node": "Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan": {
+      "main": [
+        [
+          {
+            "node": "List accounts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List accounts": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Apply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply": {
+      "main": [
+        [
+          {
+            "node": "Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record": {
+      "main": [
+        [
+          {
+            "node": "Email to send?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sign-ins to refresh?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email to send?": {
+      "main": [
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign-ins to refresh?": {
+      "main": [
+        [
+          {
+            "node": "End gate sign-ins",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "provision-errors"
+  },
+  "pinData": {},
+  "description": "Makes every app's accounts match Authentik (groups app-<app> / app-<app>-admin). Runs when Authentik reports a change, and hourly. Never deletes anyone."
+}

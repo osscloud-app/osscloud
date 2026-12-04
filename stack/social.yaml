@@ -1,0 +1,279 @@
+# Social media: TryPost, a planner for posts on X, LinkedIn, Facebook,
+# Instagram and other networks, with drafts, approvals, a calendar, an AI
+# writer (Claude), a REST API and an MCP server. Profile: social.
+#
+# One per workspace, at SOCIAL_HOST (social.<domain>), behind the workspace's
+# Authentik gate (caddy/Caddyfile). Caddy sends TryPost's sign-in page to
+# stack/social/sso.php, which signs the Authentik user into the TryPost
+# account with the same email (or creates it from a pending invite).
+# scripts/setup-social.sh makes the first admin, who invites the others from
+# TryPost's workspace settings.
+#
+# Data: the workspace's Postgres (database "social", in the nightly dump)
+# and the social_storage volume (uploaded media). Queue and cache: its own
+# Redis (social-redis).
+#
+# The image runs nginx, php-fpm, the queue (Horizon), the scheduler and the
+# WebSocket server (Reverb) under supervisord.
+
+services:
+  social:
+    image: ghcr.io/trypostit/trypost:${TRYPOST_VERSION}
+    profiles: [social]
+    # Before the image's entrypoint: points the browser's WebSocket client at
+    # the page's own host on 443 (Reverb is behind nginx at /app/), swaps in
+    # stack/social/horizon.php (TryPost's queue config, one supervisor), adds
+    # the brand voice to TryPost's AI writer prompts (stack/social/prompts.sh),
+    # brands its emails as the company's (stack/social/mail.sh), and deletes
+    # node_modules (build-time packages; the image has no Node).
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        mkdir -p /usr/local/share/oss
+        [ -f /usr/local/share/oss/horizon.upstream.php ] || cp config/horizon.php /usr/local/share/oss/horizon.upstream.php
+        cp /opt/oss/horizon.php config/horizon.php
+        sed -i 's/wsHost:`localhost`,wsPort:`8080`,wssPort:`8080`,forceTLS:!1/wsHost:location.hostname,wsPort:443,wssPort:443,forceTLS:!0/g' public/build/assets/app-*.js
+        sh /opt/oss/prompts/prompts.sh || echo "ERROR: stack/social/prompts.sh failed: TryPost's AI writer runs without the brand voice" >&2
+        sh /opt/oss/prompts/mail.sh || echo "ERROR: stack/social/mail.sh failed: Social's emails keep TryPost's header and footer" >&2
+        rm -rf node_modules
+        exec /usr/local/bin/entrypoint.sh
+    restart: unless-stopped
+    mem_limit: 1g
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    environment:
+      APP_NAME: Social
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_KEY: ${SOCIAL_APP_KEY}
+      APP_URL: https://${SOCIAL_HOST}
+      WEBHOOK_URL: https://${SOCIAL_HOST}
+      # No billing, plans or limits.
+      SELF_HOSTED: "true"
+      TRYPOST_TARGET: production
+      # X-Forwarded-* is trusted from the workspace's Caddy only.
+      TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      LOG_CHANNEL: stderr
+      LOG_LEVEL: warning
+      APP_TIMEZONE: ${TIME_ZONE:-UTC}
+      CHANGELOG_ENABLED: "false"
+      TOURS_ENABLED: "true"
+      POSTHOG_ENABLED: "false"
+      NIGHTWATCH_ENABLED: "false"
+      TELESCOPE_ENABLED: "false"
+      GTM_ID: ""
+      GIPHY_ENABLED: "false"
+      CANVA_ENABLED: "false"
+      GOOGLE_DRIVE_ENABLED: "false"
+      GOOGLE_AUTH_ENABLED: "false"
+      GITHUB_AUTH_ENABLED: "false"
+      X_DEFUSE_LINKS: "false"
+      # Queue workers (stack/social/horizon.php).
+      HORIZON_WORKERS: ${SOCIAL_WORKERS:-3}
+      # Read by sso.php: the key Caddy adds to sign-ins from Authentik.
+      OSS_SSO_KEY: ${SOCIAL_SSO_KEY}
+      # Read by automations.php: the key n8n sends, and the Automations
+      # member (made by scripts/setup-social.sh) its posts are made as.
+      OSS_AUTOMATIONS_KEY: ${SOCIAL_AUTOMATIONS_KEY:-}
+      OSS_AUTOMATIONS_EMAIL: social-automations@${DOMAIN}
+      # Read by the brand voice in the AI writer's prompts (voice.blade.php).
+      OSS_RENDER_KEY: ${SOCIAL_RENDER_KEY:-}
+      # The name in the emails' header (stack/social/mail.sh).
+      OSS_COMPANY_NAME: ${COMPANY_NAME:-}
+
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: social
+      DB_USERNAME: social
+      DB_PASSWORD: ${SOCIAL_DB_PASSWORD}
+
+      REDIS_HOST: social-redis
+      REDIS_PORT: "6379"
+      QUEUE_CONNECTION: redis
+      CACHE_STORE: redis
+      SESSION_DRIVER: database
+      SESSION_SECURE_COOKIE: "true"
+
+      BROADCAST_CONNECTION: reverb
+      REVERB_APP_ID: "1001"
+      REVERB_APP_KEY: trypost-reverb-key
+      REVERB_APP_SECRET: ${SOCIAL_REVERB_SECRET}
+      REVERB_HOST: localhost
+      REVERB_PORT: "8080"
+      REVERB_SCHEME: http
+
+      # API keys and MCP tokens are signed with this pair (setup-social.sh
+      # makes it once). Changing it signs out every API and MCP client.
+      PASSPORT_PRIVATE_KEY: ${SOCIAL_PASSPORT_PRIVATE_KEY:-}
+      PASSPORT_PUBLIC_KEY: ${SOCIAL_PASSPORT_PUBLIC_KEY:-}
+
+      FILESYSTEM_DISK: public
+      MEDIA_UPLOAD_RETENTION_HOURS: "24"
+
+      MAIL_MAILER: smtp
+      MAIL_HOST: ${SMTP_HOST}
+      MAIL_PORT: ${SMTP_PORT}
+      MAIL_USERNAME: ${SMTP_USER}
+      MAIL_PASSWORD: ${SMTP_PASSWORD}
+      MAIL_SCHEME: ${SOCIAL_MAIL_SCHEME:-smtp}
+      MAIL_FROM_ADDRESS: ${SMTP_FROM}
+      MAIL_FROM_NAME: ${SMTP_FROM_NAME:-Notifications}
+
+      # AI writer: Claude, with the company's key. Empty = AI off.
+      AI_TEXT_PROVIDER: anthropic
+      ANTHROPIC_API_KEY: ${SOCIAL_ANTHROPIC_API_KEY:-}
+      ANTHROPIC_TEXT_MODEL: ${SOCIAL_ANTHROPIC_MODEL:-claude-opus-5-5}
+
+      # Each network's developer app (docs/SOCIAL.md). Empty = that network
+      # can't be connected.
+      LINKEDIN_CLIENT_ID: ${SOCIAL_LINKEDIN_CLIENT_ID:-}
+      LINKEDIN_CLIENT_SECRET: ${SOCIAL_LINKEDIN_CLIENT_SECRET:-}
+      LINKEDIN_CLIENT_REDIRECT: https://${SOCIAL_HOST}/accounts/linkedin/callback
+      X_CLIENT_ID: ${SOCIAL_X_CLIENT_ID:-}
+      X_CLIENT_SECRET: ${SOCIAL_X_CLIENT_SECRET:-}
+      X_CLIENT_REDIRECT: https://${SOCIAL_HOST}/accounts/x/callback
+      FACEBOOK_CLIENT_ID: ${SOCIAL_FACEBOOK_CLIENT_ID:-}
+      FACEBOOK_CLIENT_SECRET: ${SOCIAL_FACEBOOK_CLIENT_SECRET:-}
+      FACEBOOK_CLIENT_REDIRECT: https://${SOCIAL_HOST}/accounts/facebook/callback
+      THREADS_CLIENT_ID: ${SOCIAL_THREADS_CLIENT_ID:-}
+      THREADS_CLIENT_SECRET: ${SOCIAL_THREADS_CLIENT_SECRET:-}
+      THREADS_CLIENT_REDIRECT: https://${SOCIAL_HOST}/accounts/threads/callback
+      # YouTube: a Google OAuth client (Google sign-in itself stays off).
+      GOOGLE_CLIENT_ID: ${SOCIAL_GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${SOCIAL_GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_CLIENT_REDIRECT: https://${SOCIAL_HOST}/accounts/youtube/callback
+      # Networks offered. Each one on adds a publishing worker.
+      X_ENABLED: ${SOCIAL_X_ENABLED:-true}
+      LINKEDIN_ENABLED: ${SOCIAL_LINKEDIN_ENABLED:-true}
+      LINKEDIN_PAGE_ENABLED: ${SOCIAL_LINKEDIN_ENABLED:-true}
+      FACEBOOK_ENABLED: ${SOCIAL_FACEBOOK_ENABLED:-true}
+      # Instagram through a Facebook page, with the Facebook app's ID.
+      INSTAGRAM_FACEBOOK_ENABLED: ${SOCIAL_INSTAGRAM_ENABLED:-true}
+      INSTAGRAM_ENABLED: "false"
+      THREADS_ENABLED: ${SOCIAL_THREADS_ENABLED:-false}
+      YOUTUBE_ENABLED: ${SOCIAL_YOUTUBE_ENABLED:-false}
+      TIKTOK_ENABLED: "false"
+      PINTEREST_ENABLED: "false"
+      BLUESKY_ENABLED: "false"
+      MASTODON_ENABLED: "false"
+      TELEGRAM_ENABLED: "false"
+      DISCORD_ENABLED: "false"
+      GOOGLE_BUSINESS_ENABLED: "false"
+    volumes:
+      - social_storage:/var/www/html/storage/app
+      - ./stack/social/sso.php:/var/www/html/public/oss-sso.php:ro
+      - ./stack/social/automations.php:/var/www/html/public/oss-automations.php:ro
+      - ./stack/social/horizon.php:/opt/oss/horizon.php:ro
+      - ./stack/social/prompts.sh:/opt/oss/prompts/prompts.sh:ro
+      - ./stack/social/prompts.sha256:/opt/oss/prompts/prompts.sha256:ro
+      - ./stack/social/voice.blade.php:/opt/oss/prompts/voice.blade.php:ro
+      - ./stack/social/mail.sh:/opt/oss/prompts/mail.sh:ro
+      - ./stack/social/mail.sha256:/opt/oss/prompts/mail.sha256:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      social-redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1/up || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+
+  social-redis:
+    image: valkey/valkey:${VALKEY_VERSION}
+    profiles: [social]
+    restart: unless-stopped
+    mem_limit: 96m
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    # Queued publishing jobs are kept on disk across restarts.
+    command: ["valkey-server", "--appendonly", "yes", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - social_redis:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Branded images for posts (stack/social-images): cards and AI pictures in
+  # the brand frame, and the brand voice for whoever writes posts. Internal
+  # only; callers send SOCIAL_RENDER_KEY. Reads the brand from launcher_data.
+  social-images:
+    image: node:${NODE_VERSION}
+    profiles: [social]
+    restart: unless-stopped
+    mem_limit: 128m
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    user: "1000:1000"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    command: ["node", "/app/server.mjs"]
+    environment:
+      RENDER_KEY: ${SOCIAL_RENDER_KEY:-}
+      BRAND_DIR: /launcher-data/brand
+      GOTENBERG_URL: http://social-gotenberg:3000
+      COMPANY_NAME: ${COMPANY_NAME:-}
+      TIME_ZONE: ${TIME_ZONE:-UTC}
+      # AI pictures (OpenAI's image API). Empty key = AI pictures off.
+      OPENAI_API_KEY: ${SOCIAL_OPENAI_API_KEY:-}
+      OPENAI_IMAGE_MODEL: ${SOCIAL_OPENAI_IMAGE_MODEL:-gpt-image-2}
+      OPENAI_IMAGE_QUALITY: ${SOCIAL_OPENAI_IMAGE_QUALITY:-medium}
+      AI_PICTURES_PER_DAY: ${SOCIAL_AI_PICTURES_PER_DAY:-20}
+      PICTURE_RULES: ${SOCIAL_PICTURE_RULES:-}
+    volumes:
+      - ./stack/social-images:/app:ro
+      - launcher_data:/launcher-data:ro
+    depends_on:
+      social-gotenberg: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Gotenberg: Chromium screenshots of the image pages. Internal only; pages
+  # come with their files, and Chromium may not load anything from the network.
+  social-gotenberg:
+    image: gotenberg/gotenberg:${GOTENBERG_VERSION}-chromium
+    profiles: [social]
+    restart: unless-stopped
+    mem_limit: 768m
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    command:
+      - gotenberg
+      - --api-timeout=90s
+      - --api-body-limit=20MB
+      - --api-disable-download-from
+      - --webhook-disable
+      - --chromium-max-concurrency=2
+      - --chromium-max-queue-size=10
+      - --chromium-max-memory=560MB
+      - --chromium-idle-shutdown-timeout=10m
+      - --chromium-disable-javascript
+      - --chromium-deny-private-ips
+      - --chromium-deny-public-ips
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  social_storage:
+  social_redis:
+  launcher_data:

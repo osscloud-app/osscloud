@@ -1,0 +1,15 @@
+/* Tables (Teable): its shadcn colours ("h s% l%"), corners and font; it
+   switches with .dark on <html>. Teable's name, logo and icons are left as
+   they are. The grid's cells are drawn on a canvas and keep Teable's font. */
+:root {
+  --primary: var(--oss-light-primary-hsl);
+  --primary-foreground: var(--oss-light-on-primary-hsl);
+  --ring: var(--oss-light-focus-hsl);
+  --radius: var(--oss-radius);
+}
+:root.dark, .dark {
+  --primary: var(--oss-dark-primary-hsl);
+  --primary-foreground: var(--oss-dark-on-primary-hsl);
+  --ring: var(--oss-dark-focus-hsl);
+}
+html body { font-family: var(--oss-font); }

@@ -1,0 +1,52 @@
+.env
+.env.validate
+compose.test.yaml
+stack/documenso/cert.p12
+.DS_Store
+stack/local-ca/
+
+# Front door: per-server settings and generated config
+edge/.env
+edge/workspaces.list
+edge/workspaces.yaml
+edge/caddy/sites/*.caddy
+edge/caddy/extra/
+edge/www/
+
+# Notetaker: per-server settings, keys and the pinned Attendee clone
+notetaker/.env
+notetaker/workspaces.json
+notetaker/attendee/
+notetaker/provision.log
+notetaker/gateway.env
+notetaker/workspaces.json.new
+notetaker/phone.json
+security-reports/
+
+# Phone: per-server settings and the config generated from each workspace
+phone/.env
+phone/generated/
+
+# Per-workspace public app pages.
+# notetaker/gateway/pages/example-*.html are the templates to copy.
+notetaker/gateway/pages/*.html
+!notetaker/gateway/pages/example-*.html
+
+# Fleet updates (docs/UPDATES.md): each workspace's upgrade record and lock,
+# rollback logs, .env backups, your workstation's list of servers, held app
+# checkouts and the Updating-page markers
+.release
+.upgrade.lock/
+.rollback-*.log
+.env.bak-*
+fleet/servers
+.held/
+caddy/updating/
+
+# Deal room editor: build tools (the built bundle in stack/rooms/public is committed)
+stack/rooms/editor/node_modules/
+# Launcher phone: build tools (the bundled launcher/jssip.js is committed)
+launcher/phone-lib/node_modules/
+# Conversations tables: build tools (the bundled launcher/conversations-table.js is committed)
+launcher/conversations-lib/node_modules/
+__pycache__/

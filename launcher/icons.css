@@ -1,0 +1,78 @@
+/* App icon styles, loaded after the page's own stylesheet. The page's style
+   is data-oss-icons on <html>; a glyph with its own data-icons (the style
+   picker's samples) shows that style. Each glyph carries its colour as --app. */
+.glyph { --app: #64748b; }
+.glyph svg { display: block; }
+
+:where(:root:not([data-oss-icons]), :root[data-oss-icons="apps"]) .glyph:not([data-icons]), .glyph[data-icons="apps"] {
+  background: var(--app); color: #fff;
+}
+
+:where(:root[data-oss-icons="brand"]) .glyph:not([data-icons]), .glyph[data-icons="brand"] {
+  background: var(--oss-primary); color: var(--oss-on-primary);
+}
+
+:where(:root[data-oss-icons="accent2"]) .glyph:not([data-icons]), .glyph[data-icons="accent2"] {
+  background: var(--oss-accent2-primary, var(--oss-primary)); color: var(--oss-accent2-on-primary, var(--oss-on-primary));
+}
+
+:where(:root[data-oss-icons="soft"]) .glyph:not([data-icons]), .glyph[data-icons="soft"] {
+  background: color-mix(in srgb, var(--app) 18%, var(--oss-surface));
+  color: color-mix(in srgb, var(--app) 72%, var(--oss-ink));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--app) 28%, transparent);
+}
+
+:where(:root[data-oss-icons="mono"]) .glyph:not([data-icons]), .glyph[data-icons="mono"] {
+  background: color-mix(in srgb, var(--oss-ink) 9%, var(--oss-surface));
+  color: var(--oss-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--oss-ink) 14%, transparent);
+}
+
+/* Aurora: a slowly turning violet, blue, cyan and pink gradient under a
+   glass sheen, the same in every workspace and in light and dark. */
+@property --aurora { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+:where(:root[data-oss-icons="aurora"]) .glyph:not([data-icons]), .glyph[data-icons="aurora"] {
+  --a1: #7c3aed;
+  --a2: #2563eb;
+  --a3: #0891b2;
+  --a4: #db2777;
+  position: relative; overflow: hidden; isolation: isolate; color: #fff;
+  background: conic-gradient(from var(--aurora) at 30% 25%, var(--a1), var(--a2), var(--a3), var(--a4), var(--a1));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), 0 4px 14px -4px rgb(124 58 237 / .6);
+  animation: aurora 14s linear infinite;
+}
+:where(:root[data-oss-icons="aurora"]) .glyph:not([data-icons])::after, .glyph[data-icons="aurora"]::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(160deg, rgb(255 255 255 / .38), rgb(255 255 255 / 0) 48%);
+}
+:where(:root[data-oss-icons="aurora"]) .glyph:not([data-icons]) svg, .glyph[data-icons="aurora"] svg {
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / .35));
+}
+:where(:root[data-oss-icons="aurora"]) .rail-app:hover .glyph {
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), 0 0 18px -2px rgb(168 85 247 / .75), 0 0 10px -4px rgb(236 72 153 / .7);
+}
+:where(:root[data-oss-icons="aurora"]) .rail-app[aria-current="page"] .glyph {
+  box-shadow: 0 0 18px -2px rgb(168 85 247 / .75), 0 0 10px -4px rgb(236 72 153 / .7), 0 0 0 2px var(--pop-solid), 0 0 0 4px var(--ink);
+}
+@keyframes aurora { to { --aurora: 360deg; } }
+
+/* Neon: dark glass with the symbol drawn in light. */
+:where(:root[data-oss-icons="neon"]) .glyph:not([data-icons]), .glyph[data-icons="neon"] {
+  --glow: color-mix(in srgb, var(--app) 55%, #fff);
+  background: radial-gradient(120% 120% at 50% 0%, #1b2236, #0a0d16);
+  color: var(--glow);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--glow) 45%, transparent), inset 0 1px 0 rgb(255 255 255 / .08);
+}
+:where(:root[data-oss-icons="neon"]) .glyph:not([data-icons]) svg, .glyph[data-icons="neon"] svg {
+  filter: drop-shadow(0 0 2px var(--glow)) drop-shadow(0 0 6px color-mix(in srgb, var(--glow) 60%, transparent));
+}
+:where(:root[data-oss-icons="neon"]) .rail-app:hover .glyph {
+  box-shadow: inset 0 0 0 1px var(--glow), 0 0 16px -2px var(--glow);
+}
+:where(:root[data-oss-icons="neon"]) .rail-app[aria-current="page"] .glyph {
+  box-shadow: inset 0 0 0 1px var(--glow), 0 0 16px -2px var(--glow), 0 0 0 2px var(--pop-solid), 0 0 0 4px var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glyph { animation: none !important; }
+}

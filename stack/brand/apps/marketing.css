@@ -1,0 +1,62 @@
+/* Email marketing (Mautic 7.2 admin): its primary, link and focus colours,
+   the font and corners. Mautic picks its accent with html[accent="NN"], so this
+   matches that too. Email and landing page themes use Mautic's own brand
+   colour setting.
+   Light or dark follows Mautic's own theme (html[theme], a per-person
+   setting), not the device. */
+html, html[accent] {
+  --oss-mkt-primary: var(--oss-light-primary);
+  --oss-mkt-primary-hover: var(--oss-light-primary-hover);
+  --oss-mkt-on-primary: var(--oss-light-on-primary);
+  --oss-mkt-link: var(--oss-light-link);
+  --oss-mkt-focus: var(--oss-light-focus);
+}
+html[theme="dark"], html[theme="dark"][accent] {
+  --oss-mkt-primary: var(--oss-dark-primary);
+  --oss-mkt-primary-hover: var(--oss-dark-primary-hover);
+  --oss-mkt-on-primary: var(--oss-dark-on-primary);
+  --oss-mkt-link: var(--oss-dark-link);
+  --oss-mkt-focus: var(--oss-dark-focus);
+}
+html, html[accent], html[theme="dark"], html[theme="dark"][accent] {
+  --primary-60: var(--oss-mkt-primary);
+  --primary-70: var(--oss-mkt-primary-hover);
+  --primary-80: color-mix(in srgb, var(--oss-mkt-primary-hover) 85%, #000);
+  --button-primary: var(--oss-mkt-primary);
+  --button-primary-hover: var(--oss-mkt-primary-hover);
+  --button-primary-active: color-mix(in srgb, var(--oss-mkt-primary-hover) 85%, #000);
+  --link-primary: var(--oss-mkt-link);
+  --focus: var(--oss-mkt-focus);
+}
+body { font-family: var(--oss-font); }
+/* Parts of Mautic (the sign-in page among them) still use Bootstrap 3's
+   .btn-primary with fixed colours. Colours only, as everywhere here. */
+.btn-primary, .btn-primary.disabled, .btn-primary[disabled] {
+  background-color: var(--oss-mkt-primary); border-color: var(--oss-mkt-primary); color: var(--oss-mkt-on-primary);
+}
+.btn-primary:hover, .btn-primary:focus, .btn-primary.focus, .btn-primary:active, .btn-primary.active {
+  background-color: var(--oss-mkt-primary-hover); border-color: var(--oss-mkt-primary-hover); color: var(--oss-mkt-on-primary);
+}
+/* The split button's arrow: Mautic colours it with --text-on-color (white)
+   through a more specific rule. */
+.btn-primary + .dropdown-toggle, .btn-primary.dropdown-toggle, .btn-primary .btn__icon, .btn-primary i { color: var(--oss-mkt-on-primary) !important; }
+/* Corners: Mautic 7's admin is square by design. Its :root corner sizes
+   (fields, menus, alerts, modals and cards use them) follow the brand's,
+   and the parts it sets to 0 outright take them too. Where parts join
+   (button groups, input groups, stacked fields, footer button bars),
+   Mautic's own more specific rules keep the joined sides flat. Its email
+   and landing page themes use its rounded_corners setting instead
+   (scripts/setup-brand.sh). */
+:root {
+  --border-radius-sm: var(--oss-radius-sm);
+  --border-radius-md: var(--oss-radius);
+  --border-radius-lg: var(--oss-radius-lg);
+}
+body .btn, body .popover, body .tooltip-inner, body .tt-menu, body .well,
+body .thumbnail, body .img-thumbnail { border-radius: var(--border-radius-md); }
+body .panel { border-radius: var(--border-radius-lg); }
+body .panel > .panel-heading:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit; }
+body .panel > .panel-footer:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
+/* A list's search bar: its first and last buttons already round their
+   outer top corners with --border-radius-lg; the bar's grey matches. */
+body .toolbar--table-toolbar { border-radius: var(--border-radius-lg) var(--border-radius-lg) 0 0; }

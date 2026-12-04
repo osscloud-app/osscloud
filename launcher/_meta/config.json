@@ -1,0 +1,29 @@
+{
+  "domain": {{ env "DOMAIN" | toJson }},
+  "profiles": {{ $p := without (splitList "," (env "COMPOSE_PROFILES")) "" }}{{ if and (env "NOTETAKER_HOST") (env "NOTETAKER_KEY") }}{{ $p = append $p "notetaker" }}{{ if env "PHONE_ON" }}{{ $p = append $p "phone" }}{{ end }}{{ end }}{{ $p | toJson }},
+  "company": {
+    "id": {{ env "COMPANY_ID" | toJson }},
+    "label": {{ env "COMPANY_NAME" | toJson }},
+    "short": {{ env "COMPANY_SHORT" | toJson }}
+  },
+  "crmMultiWorkspace": {{ eq (env "TWENTY_MULTIWORKSPACE") "true" | toJson }},
+  "shellHost": {{ env "SHELL_HOST" | toJson }},
+  "hosts": {
+    "auth": {{ env "AUTH_HOST" | toJson }},
+    "crm": {{ env "CRM_HOST" | toJson }},
+    "chat": {{ env "CHAT_HOST" | toJson }},
+    "booking": {{ env "BOOK_HOST" | toJson }},
+    "flows": {{ env "FLOWS_HOST" | toJson }},
+    "sign": {{ env "SIGN_HOST" | toJson }},
+    "invoice": {{ env "INVOICE_HOST" | toJson }},
+    "pm": {{ env "PM_HOST" | toJson }},
+    "marketing": {{ env "MKT_HOST" | toJson }},
+    "vault": {{ env "VAULT_HOST" | toJson }},
+    "status": {{ env "STATUS_HOST" | toJson }},
+    "helpdesk": {{ env "HELPDESK_HOST" | toJson }},
+    "social": {{ env "SOCIAL_HOST" | toJson }},
+    "tables": {{ env "TABLES_HOST" | toJson }},
+    "rooms": {{ env "ROOMS_HOST" | toJson }},
+    "links": {{ env "LINKS_HOST" | toJson }}
+  }
+}

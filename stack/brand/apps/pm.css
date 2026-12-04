@@ -1,0 +1,40 @@
+/* Projects (Plane 1.5): its semantic accent variables (buttons, links,
+   focus) and the font. Plane switches with data-theme on <html>; these
+   selectors are more specific than its own, so they win whatever the load
+   order. Text on an accent background is the brand's button text, not
+   Plane's dark-theme black (--txt-inverse). */
+html:root {
+  --bg-accent-primary: var(--oss-light-primary);
+  --bg-accent-primary-hover: var(--oss-light-primary-hover);
+  --bg-accent-primary-active: var(--oss-light-primary-hover);
+  --border-accent-strong: var(--oss-light-focus);
+  --txt-accent-primary: var(--oss-light-link);
+  --txt-link-primary: var(--oss-light-link);
+  --txt-link-primary-hover: var(--oss-light-primary-hover);
+}
+html:root[data-theme*="dark"] {
+  --bg-accent-primary: var(--oss-dark-primary);
+  --bg-accent-primary-hover: var(--oss-dark-primary-hover);
+  --bg-accent-primary-active: var(--oss-dark-primary-hover);
+  --border-accent-strong: var(--oss-dark-focus);
+  --txt-accent-primary: var(--oss-dark-link);
+  --txt-link-primary: var(--oss-dark-link);
+  --txt-link-primary-hover: var(--oss-dark-primary-hover);
+}
+html:root .bg-accent-primary { --txt-inverse: var(--oss-light-on-primary); --txt-on-color: var(--oss-light-on-primary); }
+html:root[data-theme*="dark"] .bg-accent-primary { --txt-inverse: var(--oss-dark-on-primary); --txt-on-color: var(--oss-dark-on-primary); }
+html body { font-family: var(--oss-font); } /* Plane's own body rule loads after this file */
+/* Corners: its radius scales (general and form controls). */
+html:root {
+  --radius-xs: var(--oss-radius-sm);
+  --radius-sm: var(--oss-radius-sm);
+  --radius-md: var(--oss-radius);
+  --radius-lg: var(--oss-radius-lg);
+  --radius-xl: var(--oss-radius-lg);
+  --control-radius-xs: var(--oss-radius-sm);
+  --control-radius-sm: var(--oss-radius);
+  --control-radius-md: var(--oss-radius);
+  --control-radius-lg: var(--oss-radius);
+  --control-radius-xl: var(--oss-radius-lg);
+  --control-radius-2xl: var(--oss-radius-lg);
+}

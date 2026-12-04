@@ -1,0 +1,157 @@
+{
+ "id": "social-weekly",
+ "name": "Social · Weekly posts",
+ "active": false,
+ "description": "Every 2 minutes it checks for a week to plan: a request in Social approvals (\"create next week's posts\"), or from Monday 7:00 the following week. One post per free queue slot that week on X, Facebook, Instagram and LinkedIn, from the Ideas board, new blog posts and facts researched on the company's site and the source sites, written by Claude in the brand voice with a branded image, each waiting for approval. A summary goes to the Social chat channel. Settings: scripts/setup-social.sh.",
+ "nodes": [
+  {
+   "id": "monday",
+   "name": "Every 2 minutes",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "minutes",
+       "minutesInterval": 2
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "manual",
+   "name": "Run now",
+   "type": "n8n-nodes-base.manualTrigger",
+   "typeVersion": 1,
+   "position": [
+    0,
+    200
+   ],
+   "parameters": {}
+  },
+  {
+   "id": "plan",
+   "name": "Plan the week",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    260,
+    100
+   ],
+   "parameters": {
+    "jsCode": "// Code: stack/n8n/provisioning/social/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('social/lib.js').readSettings(fs);\nconst weekly = load('social/weekly.js');\nlet manual = false;\ntry { manual = $('Run now').isExecuted; } catch (e) { manual = false; }\nconst job = weekly.due({ settings, fs, trigger: manual ? 'manual' : 'poll' });\nif (!job) return [];\nconst items = await weekly.plan({ settings, fs, request: (o) => this.helpers.httpRequest(o), job });\nreturn items.map((json) => ({ json }));"
+   }
+  },
+  {
+   "id": "claude",
+   "name": "Claude writes the posts",
+   "type": "@n8n/n8n-nodes-langchain.anthropic",
+   "typeVersion": 1,
+   "position": [
+    520,
+    100
+   ],
+   "onError": "continueRegularOutput",
+   "credentials": {
+    "anthropicApi": {
+     "id": "anthropic",
+     "name": "Anthropic"
+    }
+   },
+   "parameters": {
+    "resource": "text",
+    "operation": "message",
+    "modelId": {
+     "__rl": true,
+     "mode": "id",
+     "value": "claude-opus-5-5"
+    },
+    "messages": {
+     "values": [
+      {
+       "content": "={{ $json.prompt }}",
+       "role": "user"
+      }
+     ]
+    },
+    "simplify": true,
+    "options": {
+     "system": "={{ $json.system }}",
+     "maxTokens": 4000
+    }
+   }
+  },
+  {
+   "id": "make",
+   "name": "Make the posts",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    780,
+    100
+   ],
+   "parameters": {
+    "jsCode": "// Code: stack/n8n/provisioning/social/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('social/lib.js').readSettings(fs);\nconst plan = $('Plan the week').all().map((i) => i.json);\nconst answers = $input.all().map((i) => i.json);\nconst out = await load('social/weekly.js').finish({ settings, fs, request: (o) => this.helpers.httpRequest(o), plan, answers });\nreturn [{ json: out }];\n"
+   }
+  }
+ ],
+ "connections": {
+  "Run now": {
+   "main": [
+    [
+     {
+      "node": "Plan the week",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Plan the week": {
+   "main": [
+    [
+     {
+      "node": "Claude writes the posts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Claude writes the posts": {
+   "main": [
+    [
+     {
+      "node": "Make the posts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Every 2 minutes": {
+   "main": [
+    [
+     {
+      "node": "Plan the week",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "saveManualExecutions": true,
+  "saveDataSuccessExecution": "none",
+  "callerPolicy": "workflowsFromSameOwner"
+ },
+ "pinData": {}
+}

@@ -1,0 +1,56 @@
+# notify: this workspace's push service. Mattermost's push
+# notification server points here; it turns pushes into Web Push for the hub.
+# Core (no profile): other apps send notifications through it too.
+# One file, no npm dependencies, on the stock Node image.
+
+services:
+  notify:
+    image: node:${NODE_VERSION}
+    restart: unless-stopped
+    mem_limit: 96m
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    user: "1000:1000"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    command: ["node", "/app/notify.mjs"]
+    environment:
+      WORKSPACE_ID: ${WORKSPACE_ID}
+      COMPANY_SHORT: ${COMPANY_SHORT:-}
+      # Platform-wide Web Push key pair (edge/.env, copied here by
+      # new-workspace.sh): the hub's one subscription per device is tied to it.
+      PUSH_VAPID_PUBLIC: ${PUSH_VAPID_PUBLIC:-}
+      PUSH_VAPID_PRIVATE: ${PUSH_VAPID_PRIVATE:-}
+      PUSH_VAPID_SUBJECT: https://${SHELL_HOST:-hub.example.com}
+      # Caddy adds it to the launcher's /push/* calls.
+      LAUNCHER_API_KEY: ${LAUNCHER_API_KEY}
+      # For POST /notify from other apps or n8n (Docker network only).
+      NOTIFY_API_KEY: ${NOTIFY_API_KEY:-}
+      # Push proxy for the Mattermost mobile apps' devices. Empty = off.
+      MOBILE_PUSH_URL: ${CHAT_MOBILE_PUSH_URL:-}
+      # Help desk badge on the launcher (GET /push/helpdesk): Libredesk's API
+      # key, made by scripts/setup-helpdesk.sh. Empty = no badge.
+      HELPDESK_API_TOKEN: ${HELPDESK_API_TOKEN:-}
+    volumes:
+      - ./stack/notify/notify.mjs:/app/notify.mjs:ro
+      - notify_data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    # Owned by the container user (a fresh named volume is root's).
+    depends_on:
+      notify-init: { condition: service_completed_successfully }
+
+  notify-init:
+    image: node:${NODE_VERSION}
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+    command: ["chown", "1000:1000", "/data"]
+    volumes:
+      - notify_data:/data
+
+volumes:
+  notify_data:

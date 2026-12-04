@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>Notetaker settings</title>
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <script src="/appearance.js"></script>
+  <link rel="stylesheet" href="/tokens.css">
+  <!-- The workspace's brand (People > Branding); empty until one is set. -->
+  <link rel="stylesheet" href="/.oss-brand/tokens.css" id="brand-css">
+  <link rel="stylesheet" href="/notetaker.css">
+  <!-- Skip links, landmarks and keys, as in the apps. -->
+  <script src="/.oss/a11y.js" data-launcher="self" async></script>
+</head>
+<body>
+  <!-- Notetaker settings: Zoom connection, Booking
+       meetings, who sees what, how it works. From the gear on the home. -->
+  <main class="narrow">
+    <p class="back"><a href="/notetaker.html">← Meetings</a></p>
+    <h1>Notetaker settings</h1>
+    <p class="notice" id="notice" role="status" aria-live="polite" hidden></p>
+
+    <section class="card col" id="zoomCard" aria-labelledby="zoomTitle" hidden>
+      <h2 id="zoomTitle">Zoom</h2>
+      <p id="zoomState" class="muted">Checking…</p>
+      <div class="row">
+        <button type="button" class="primary" id="connect" hidden>Connect Zoom</button>
+        <button type="button" id="disconnect" hidden>Disconnect Zoom</button>
+      </div>
+      <details>
+        <summary>What happens when I connect?</summary>
+        <ol>
+          <li>Click <b>Connect Zoom</b>. Zoom opens in a new tab.</li>
+          <li>Sign in to Zoom with the account you host your meetings from, if it asks.</li>
+          <li>Zoom shows what the notetaker may do: see your name and email, and join meetings <i>on your behalf</i>. Click <b>Allow</b>.</li>
+          <li>The tab says <b>“Zoom is connected”</b>. Close it and come back here.</li>
+        </ol>
+        <p>This lets the notetaker join meetings you are in. It can't join a meeting on its own, read your other meetings, or change anything in your Zoom account. You can disconnect here at any time, or remove the app in Zoom (zoom.us → <b>Manage</b> → <b>Added Apps</b>).</p>
+      </details>
+      <p class="muted small" id="othersNote"></p>
+    </section>
+
+    <section class="card col" id="bookCard" aria-labelledby="bookTitle" hidden>
+      <h2 id="bookTitle">Recording automatically</h2>
+      <label class="switch"><input type="checkbox" id="auto" checked> Record my Booking meetings</label>
+      <p class="muted small">When someone books a meeting with you in <b>Booking</b>, the notetaker joins it a minute before it starts. If the booking is moved or cancelled, the notetaker follows. To skip one meeting, click <b>Skip</b> under “Now and coming up” on the Meetings tab.</p>
+      <ul class="notices" id="notices" hidden></ul>
+      <details>
+        <summary>Set up your event types</summary>
+        <ol>
+          <li>Open <b>Booking</b> → <b>Event types</b> and open an event type.</li>
+          <li>Under <b>Location</b>, choose <b class="bookPlatforms">Google Meet</b>. Cal Video and phone calls can't be recorded.</li>
+          <li>Add a line to the event's description so guests know: “This meeting is recorded.”</li>
+        </ol>
+      </details>
+    </section>
+
+    <section class="card col" aria-labelledby="shareTitle">
+      <h2 id="shareTitle">Who sees your meetings</h2>
+      <p class="muted">A meeting filed on a CRM contact is shared: everyone with CRM access sees it under <b>Team meetings</b> and on the contact's record. Other meetings are yours only.</p>
+    </section>
+
+    <section class="card col" aria-labelledby="howTitle">
+      <h2 id="howTitle">How it works</h2>
+      <ol>
+        <li>Join your meeting, then click <b>Send notetaker</b> on the Meetings tab and paste the link.<span class="crmOnly"> If it's with a client, pick them so it's filed on their CRM record.</span></li>
+        <li><span data-only="zoom"><b>Zoom:</b> click <b>Allow</b> when it asks to record (or <b>Participants</b> → the notetaker → <b>More</b> → <b>Allow to record</b>). </span><span class="others"><b class="onames">Google Meet</b>: click <b>Admit</b> when it asks to join.</span></li>
+        <li>Tell the others on the call that it's being recorded.</li>
+        <li>When the call ends you get the recording, a transcript, and a summary with action items and topics, on the meeting page and by email. From the meeting page you can send a recap to the participants after checking it.</li>
+      </ol>
+      <p class="muted small">Recordings and transcripts are kept on the company's own server; the transcript is made there too. To write the summary, the transcript's text (not the recording) is sent to Anthropic's Claude.</p>
+    </section>
+
+    <section class="card col help" aria-labelledby="helpTitle">
+      <h2 id="helpTitle">If something goes wrong</h2>
+      <dl>
+        <dt>A meeting says “Could not record”</dt>
+        <dd>The reason is under it on the Meetings tab, with what to do.</dd>
+        <dt data-only="zoom">“Connect your Zoom account first”</dt>
+        <dd data-only="zoom">Connect Zoom above, then send it again.</dd>
+        <dt data-only="zoom">The notetaker never appears in Zoom</dt>
+        <dd data-only="zoom">Join the meeting with the same Zoom account you connected. It waits up to 10 minutes for you.</dd>
+        <dt data-only="zoom">A meeting hosted by someone outside the company (Zoom)</dt>
+        <dd data-only="zoom">Works only once the Zoom app is published. While it's unpublished, host the meeting from your company Zoom account.</dd>
+        <dt data-only="google_meet">Google Meet says it “can't join this video call”</dt>
+        <dd data-only="google_meet">Google sometimes turns guests away. Send it again; if it keeps happening, ask the host to admit it.</dd>
+        <dt>The transcript has the wrong words or names</dt>
+        <dd>It's made by speech recognition, so it mishears names and quiet speech. The summary is written from it by AI: check anything important against the recording before you send it on.</dd>
+      </dl>
+    </section>
+  </main>
+  <script src="/notetaker-common.js"></script>
+  <script src="/notetaker-settings.js"></script>
+</body>
+</html>

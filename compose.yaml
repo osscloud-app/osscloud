@@ -1,0 +1,36 @@
+# OSS business stack: entry point.
+#
+# Every app lives in its own file under stack/ and is switched on by a Compose
+# profile listed in COMPOSE_PROFILES (.env). Core services (Caddy, Postgres,
+# Valkey, Authentik, launcher, notify) carry no profile and always run.
+#
+#   scripts/gen-secrets.sh        # once: writes .env with fresh secrets
+#   docker compose up -d          # starts core + every profile in COMPOSE_PROFILES
+#
+# project_directory/env_file are set on each include so relative paths and
+# ${VAR} interpolation resolve against the repo root: versions.env (image
+# versions, in git) first, then .env, which overrides it.
+
+name: oss
+
+include:
+  - { path: stack/infra.yaml,        project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/authentik.yaml,    project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/notify.yaml,       project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/sso-bridge.yaml,   project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/twenty.yaml,       project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/mattermost.yaml,   project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/calcom.yaml,       project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/n8n.yaml,          project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/documenso.yaml,    project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/invoiceninja.yaml, project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/plane.yaml,        project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/mautic.yaml,       project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/vaultwarden.yaml,  project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/status.yaml,       project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/helpdesk.yaml,     project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/social.yaml,       project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/tables.yaml,       project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/mcp.yaml,          project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/rooms.yaml,        project_directory: ., env_file: [versions.env, .env] }
+  - { path: stack/links.yaml,        project_directory: ., env_file: [versions.env, .env] }

@@ -1,0 +1,61 @@
+{
+  "id": "booking-chat",
+  "name": "Booking · shared pages in Chat",
+  "active": false,
+  "description": "Booking's webhook: posts each new booking on a shared page to Chat with Take it and Give to, and updates the post when the booking moves, is handed on or is cancelled.",
+  "nodes": [
+    {
+      "id": "hook",
+      "name": "From Booking",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "c3b6e2a4-7f1d-4c58-9e0b-2a6d8f4b1c37",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "booking-chat",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      }
+    },
+    {
+      "id": "post",
+      "name": "Post or update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Code: stack/n8n/provisioning/bookingchat/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('sync.js').readSettings(fs);\nconst crypto = require('crypto');\n// The raw request body, as bytes, for the signature check.\nconst item = $input.first();\nif (!item.binary || !item.binary.data) return [{ json: { skipped: 'no raw body' } }];\nlet raw = await this.helpers.getBinaryDataBuffer(0, 'data');\nif (raw && raw.type === 'Buffer' && Array.isArray(raw.data)) raw = Uint8Array.from(raw.data);\nconst out = await load('bookingchat/index.js').onBooking({ settings, crypto, fs, bytes: raw, headers: item.json.headers || {}, request: (o) => this.helpers.httpRequest(o) });\nreturn [{ json: out }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "From Booking": {
+      "main": [
+        [
+          {
+            "node": "Post or update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataSuccessExecution": "none",
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "provision-errors"
+  },
+  "pinData": {}
+}

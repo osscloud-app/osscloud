@@ -1,0 +1,83 @@
+{
+ "id": "social-digest",
+ "name": "Social · Weekly digest",
+ "active": false,
+ "description": "Mondays at 8:00: last week's results per channel and this week's scheduled posts, in the Social chat channel. Settings: scripts/setup-social.sh.",
+ "nodes": [
+  {
+   "id": "monday",
+   "name": "Mondays at 8:00",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "0 8 * * 1"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "manual",
+   "name": "Run now",
+   "type": "n8n-nodes-base.manualTrigger",
+   "typeVersion": 1,
+   "position": [
+    0,
+    200
+   ],
+   "parameters": {}
+  },
+  {
+   "id": "digest",
+   "name": "Post the digest",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    260,
+    100
+   ],
+   "parameters": {
+    "jsCode": "// Code: stack/n8n/provisioning/social/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('social/lib.js').readSettings(fs);\nconst out = await load('social/digest.js').run({ settings, request: (o) => this.helpers.httpRequest(o) });\nreturn [{ json: out }];\n"
+   }
+  }
+ ],
+ "connections": {
+  "Mondays at 8:00": {
+   "main": [
+    [
+     {
+      "node": "Post the digest",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Run now": {
+   "main": [
+    [
+     {
+      "node": "Post the digest",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "saveManualExecutions": true,
+  "saveDataSuccessExecution": "none",
+  "callerPolicy": "workflowsFromSameOwner"
+ },
+ "pinData": {}
+}

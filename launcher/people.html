@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>People</title>
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <script src="/appearance.js"></script>
+  <link rel="stylesheet" href="/tokens.css">
+  <!-- The workspace's brand (People > Branding); empty until one is set. -->
+  <link rel="stylesheet" href="/.oss-brand/tokens.css" id="brand-css">
+  <link rel="stylesheet" href="/people.css">
+  <link rel="stylesheet" href="/icons.css">
+  <!-- Skip links, landmarks and keys, as in the apps. -->
+  <script src="/.oss/a11y.js" data-launcher="self" async></script>
+</head>
+<body>
+  <!-- People page (workspace admins): who is in this workspace and which apps
+       they have. Saving changes Authentik; n8n then creates, updates or
+       deactivates the accounts in each app. Data: /people
+       (stack/launcher/people.cgi). -->
+  <main>
+    <nav class="pagetabs" role="tablist" aria-label="Workspace admin">
+      <button type="button" role="tab" id="tab-people" aria-controls="people-panel" aria-selected="true">People</button>
+      <button type="button" role="tab" id="tab-brand" aria-controls="brand-panel" aria-selected="false" tabindex="-1">Branding</button>
+      <button type="button" role="tab" id="tab-sales" aria-controls="sales-panel" aria-selected="false" tabindex="-1">Sales</button>
+    </nav>
+
+    <section id="people-panel" role="tabpanel" aria-labelledby="tab-people">
+    <header class="top">
+      <div>
+        <h1>People</h1>
+        <p class="lede">Choose who can use which app. Accounts are created, updated or switched off in each app within a minute. Nobody is ever deleted.</p>
+      </div>
+      <button type="button" class="primary" id="add">Add a person</button>
+    </header>
+
+    <div class="toolbar">
+      <label class="search"><span class="sr">Find someone</span>
+        <input type="search" id="q" placeholder="Find by name or email" autocomplete="off">
+      </label>
+      <button type="button" class="chip" id="attn" aria-pressed="false" hidden>Needs attention <span id="attnN"></span></button>
+      <label class="check"><input type="checkbox" id="showOff"> Show deactivated</label>
+    </div>
+
+    <p class="notice" id="notice" role="status" aria-live="polite" hidden></p>
+    <p class="notice warn" id="trial" hidden>Provisioning is in a trial run: the statuses show what it would do. Nothing changes in the apps yet.</p>
+
+    <!-- One tile per app and person: empty, Member (tick) or Admin (A). A
+         mark on a tile means it needs a look; Ready shows nothing. Click a
+         tile to change it; click a name for everything about that person. -->
+    <ul class="legend" aria-label="Key">
+      <li><span class="tile" aria-hidden="true"></span>No access</li>
+      <li><span class="tile r-member" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3L13 4.8"/></svg></span>Member</li>
+      <li><span class="tile r-admin" aria-hidden="true">A</span>Admin</li>
+      <li><span class="mk mk-ring" aria-hidden="true"></span>Invited, or set up at first sign-in</li>
+      <li><span class="mk mk-diamond" aria-hidden="true"></span>Needs you</li>
+      <li><span class="mk mk-bang" aria-hidden="true"></span>Problem</li>
+    </ul>
+
+    <div class="table-wrap">
+      <table id="table">
+        <thead><tr id="head"></tr></thead>
+        <tbody id="rows"><tr><td class="empty">Loading…</td></tr></tbody>
+      </table>
+    </div>
+    <p class="hint">Click a tile to change someone's access, or their name for all their apps, password link and deactivation. Arrow keys move between tiles.</p>
+
+    <details class="help">
+      <summary>What the statuses mean</summary>
+      <dl>
+        <dt><span class="st st-active">Ready</span></dt><dd>They have an account and can sign in.</dd>
+        <dt><span class="st st-invited">Invited</span></dt><dd>They've been sent a link and haven't used it yet.</dd>
+        <dt><span class="st st-pending">At first sign-in</span></dt><dd>The app makes their account the first time they open it.</dd>
+        <dt><span class="st st-off">Off</span></dt><dd>Their account is deactivated. It and their work are kept, and come back if you give them the app again.</dd>
+        <dt><span class="st st-blocked">Blocked</span></dt><dd>The app can't switch accounts off, so it refuses them at the sign-in gate. The account stays.</dd>
+        <dt><span class="st st-manual">Needs you</span></dt><dd>One step must be done in the app itself; click the tile for what.</dd>
+        <dt><span class="st st-error">Problem</span></dt><dd>The last try failed; it's retried every hour and admins get an email.</dd>
+        <dt><span class="st st-dry">Trial run</span></dt><dd>Provisioning is in a trial run: this is what it would do.</dd>
+      </dl>
+      <p>Chat, Booking, CRM and Projects have their own passwords (their free editions can't sign in through your work account); each sends its own invitation. The other apps use your work sign-in.</p>
+    </details>
+    </section>
+
+    <!-- Branding: launcher/branding.js, saved through
+         /branding (stack/launcher/branding.cgi). -->
+    <section id="brand-panel" role="tabpanel" aria-labelledby="tab-brand" hidden>
+      <header class="top">
+        <div>
+          <h1>Branding</h1>
+          <p class="lede">Your logo, colour, font and corners, for the launcher and every app in this workspace. Apps keep their own layout, and Invoice Ninja's small "Powered by" mark stays on invoices.</p>
+        </div>
+      </header>
+      <p class="notice" id="bNotice" role="status" aria-live="polite" hidden></p>
+      <form id="brandForm" class="brand" novalidate>
+        <!-- The two columns have their own box, so the sticky preview stops
+             at the end of the fields and never slides over the Save row. -->
+        <div class="brand-cols">
+        <div class="brand-fields">
+          <fieldset class="img-field">
+            <legend>Logo</legend>
+            <div class="img-row">
+              <span class="img-box wide"><img id="bLogoImg" alt="Current logo" hidden><span id="bLogoNone">No logo</span></span>
+              <div class="img-acts">
+                <label class="filebtn">Choose a file<input type="file" id="bLogo" accept="image/png,image/webp,image/svg+xml,.png,.webp,.svg" aria-describedby="bLogoHint"></label>
+                <button type="button" class="link" id="bLogoRm" hidden>Remove</button>
+              </div>
+            </div>
+            <p class="hint" id="bLogoHint">Wide, for sign-in pages and apps that show a logo. PNG, WebP or SVG, up to 256 KB.</p>
+          </fieldset>
+          <fieldset class="img-field">
+            <legend>Icon</legend>
+            <div class="img-row">
+              <span class="img-box square"><img id="bIconImg" alt="Current icon" hidden><span id="bIconNone">None</span></span>
+              <div class="img-acts">
+                <label class="filebtn">Choose a file<input type="file" id="bIcon" accept="image/png,image/webp,image/svg+xml,.png,.webp,.svg" aria-describedby="bIconHint"></label>
+                <button type="button" class="link" id="bIconRm" hidden>Remove</button>
+              </div>
+            </div>
+            <p class="hint" id="bIconHint">Square, at least 192 × 192 pixels: the workspace button, browser tabs and the hub. PNG, WebP or SVG, up to 256 KB.</p>
+          </fieldset>
+          <div class="field">
+            <label for="bHex">Brand colour</label>
+            <div class="color-row">
+              <input type="color" id="bColor" aria-label="Pick the brand colour">
+              <input id="bHex" maxlength="7" spellcheck="false" autocomplete="off" aria-describedby="bColorHint">
+            </div>
+            <p class="hint" id="bColorHint">For buttons, links, selections and focus rings. Where text wouldn't be readable, a darker or lighter shade is used.</p>
+          </div>
+          <div class="field">
+            <label class="check"><input type="checkbox" id="bA2On" aria-describedby="bA2Hint"> Add a second colour (Accent 2)</label>
+            <div class="color-row" id="bA2Row" hidden>
+              <input type="color" id="bA2Color" aria-label="Pick Accent 2">
+              <input id="bA2Hex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Accent 2, as a hex colour" aria-describedby="bA2Hint">
+            </div>
+            <p class="hint" id="bA2Hint">Optional. For Chat's sidebar, invoice PDFs and emails, and the home screen of the website chat. Kept readable the same way.</p>
+          </div>
+          <fieldset><legend>Font</legend><div class="choices" id="bFonts"></div></fieldset>
+          <fieldset><legend>Corners</legend><div class="choices" id="bRadii"></div></fieldset>
+        </div>
+        <div class="brand-preview">
+          <h2 class="sr">Preview</h2>
+          <div class="pv" data-mode="light" id="pvLight"></div>
+          <div class="pv" data-mode="dark" id="pvDark"></div>
+          <ul class="checks" id="bChecks" aria-label="Readability"></ul>
+        </div>
+        </div>
+        <p class="error" id="bErr" role="alert" hidden></p>
+        <div class="brand-actions">
+          <button type="button" class="link" id="bReset">Back to the default look</button>
+          <span class="grow"></span>
+          <span class="hint" id="bSaved"></span>
+          <button type="submit" class="primary" id="bSave">Save</button>
+        </div>
+        <section class="applied" id="bApplied" aria-labelledby="bAppliedTitle" hidden>
+          <h2 id="bAppliedTitle">In each app's own settings</h2>
+          <p class="hint" id="bAppliedWhen"></p>
+          <ul id="bAppliedList"></ul>
+        </section>
+      </form>
+      <!-- The rail everyone starts with; saved apart from the brand. -->
+      <section class="rail-default" aria-labelledby="bRailTitle">
+        <h2 id="bRailTitle">App rail</h2>
+        <p class="hint">The order of the apps, which are hidden in More apps, and the icon colours that everyone starts with. Each person can change theirs in the launcher (Customize apps); Reset there brings them back to this.</p>
+        <fieldset id="bRail" class="rail-ed-box"><legend class="sr">App rail</legend><div id="bRailEd"></div></fieldset>
+        <p class="error" id="bRailErr" role="alert" hidden></p>
+        <div class="brand-actions">
+          <span class="grow"></span>
+          <span class="hint" id="bRailSaved" role="status"></span>
+          <button type="button" class="primary" id="bRailSave" disabled>Save app rail</button>
+        </div>
+      </section>
+      <!-- The brand voice for social posts; saved apart from the look. -->
+      <section class="rail-default voice" id="bVoice" aria-labelledby="bVoiceTitle" hidden>
+        <h2 id="bVoiceTitle">Brand voice</h2>
+        <p class="hint">How the company sounds in social posts. Claude uses it when it drafts posts, in the weekly posts and blog posts to social drafts, and in Social's own AI writer. Only workspace admins see this.</p>
+        <form id="voiceForm" novalidate>
+          <div class="field"><label for="vAbout">What the company does</label>
+            <textarea id="vAbout" rows="3" maxlength="1000" placeholder="One paragraph, as you'd tell a new customer."></textarea></div>
+          <div class="field"><label for="vAudience">Who it's for</label>
+            <textarea id="vAudience" rows="2" maxlength="500" placeholder="For example: office managers at firms of 5 to 50 people."></textarea></div>
+          <div class="field"><label for="vTone">Tone</label>
+            <input id="vTone" maxlength="260" aria-describedby="vToneHint" placeholder="warm, plain, confident">
+            <p class="hint" id="vToneHint">A few words, separated by commas (up to 6).</p></div>
+          <div class="field"><label for="vUse">Words and phrases to use</label>
+            <textarea id="vUse" rows="3" aria-describedby="vUseHint"></textarea>
+            <p class="hint" id="vUseHint">One per line (up to 20).</p></div>
+          <div class="field"><label for="vAvoid">Words to avoid</label>
+            <textarea id="vAvoid" rows="3" aria-describedby="vAvoidHint"></textarea>
+            <p class="hint" id="vAvoidHint">One per line (up to 20).</p></div>
+          <div class="field"><label for="vTags">Default hashtags</label>
+            <input id="vTags" maxlength="520" aria-describedby="vTagsHint" placeholder="#planning #smallbusiness">
+            <p class="hint" id="vTagsHint">Separated by spaces (up to 10). Used on networks that take hashtags.</p></div>
+          <div class="field"><label for="vCtaText">Call to action</label>
+            <input id="vCtaText" maxlength="120" placeholder="Book a free demo"></div>
+          <div class="field"><label for="vCtaUrl">Its link</label>
+            <input id="vCtaUrl" type="url" maxlength="300" placeholder="https://www.example.com/demo"></div>
+          <fieldset class="voice-examples"><legend>Example posts</legend>
+            <p class="hint">Up to three posts you like, to show the style.</p>
+            <textarea id="vEx1" rows="3" maxlength="2000" aria-label="Example post 1"></textarea>
+            <textarea id="vEx2" rows="3" maxlength="2000" aria-label="Example post 2"></textarea>
+            <textarea id="vEx3" rows="3" maxlength="2000" aria-label="Example post 3"></textarea>
+          </fieldset>
+          <p class="error" id="vErr" role="alert" hidden></p>
+          <div class="brand-actions">
+            <span class="grow"></span>
+            <span class="hint" id="vSaved" role="status"></span>
+            <button type="submit" class="primary" id="vSave">Save brand voice</button>
+          </div>
+        </form>
+      </section>
+    </section>
+
+    <!-- Sales setup: launcher/sales-setup.js, kept by the assistant (stack/mcp)
+         and read and saved through /sales-setup. -->
+    <section id="sales-panel" role="tabpanel" aria-labelledby="tab-sales" hidden>
+      <header class="top">
+        <div>
+          <h1>Sales setup</h1>
+          <p class="lede">What the sales flows work from: your team, deal stages, the steps that count as sales work, and when customers can be called. Ask Claude to set it up, or change it here. Every change is kept and can be undone.</p>
+        </div>
+      </header>
+      <p class="notice" id="sNotice" role="status" aria-live="polite" hidden></p>
+      <div class="s-topics" id="sTopics"></div>
+      <section class="s-history" aria-labelledby="sHistTitle">
+        <h2 id="sHistTitle">Changes</h2>
+        <p class="hint" id="sHistEmpty">No changes yet.</p>
+        <ol id="sHistory"></ol>
+      </section>
+    </section>
+  </main>
+
+  <dialog id="dlg" aria-labelledby="dlgTitle">
+    <form method="dialog" id="form" novalidate>
+      <h2 id="dlgTitle">Add a person</h2>
+      <label class="field">Full name <input name="name" required maxlength="100" autocomplete="off"></label>
+      <label class="field">Work email <input name="email" type="email" required maxlength="200" autocomplete="off"></label>
+      <fieldset>
+        <legend>Apps</legend>
+        <div class="quick"><button type="button" class="link" data-all="member">Every app</button> · <button type="button" class="link" data-all="">None</button></div>
+        <div id="dlgApps" class="app-grid"></div>
+      </fieldset>
+      <label class="check"><input type="checkbox" name="admin"> Workspace admin <small>(manages people and their apps)</small></label>
+      <label class="check" id="mailRow"><input type="checkbox" name="mail" checked> Email them a link to set their password</label>
+      <p class="error" id="dlgErr" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" id="cancel">Cancel</button>
+        <button type="submit" class="primary" id="save">Add</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- A tile's pop-up: access for one app and person, and its status. -->
+  <div class="pop" id="pop" role="dialog" hidden></div>
+
+  <!-- Everything about one person, opened from their name. -->
+  <dialog id="personDlg" class="sheet" aria-labelledby="personTitle"><div id="person"></div></dialog>
+
+  <dialog id="linkDlg" aria-labelledby="linkTitle">
+    <form method="dialog">
+      <h2 id="linkTitle">Password link</h2>
+      <p id="linkText">Send this link to them. It lets them set their password once and works for 3 days.</p>
+      <div class="linkbox"><input id="linkVal" readonly aria-label="Link"><button type="button" id="copy">Copy</button></div>
+      <div class="actions"><button class="primary">Done</button></div>
+    </form>
+  </dialog>
+
+  <script src="/app-icons.js" defer></script>
+  <script src="/rail.js" defer></script>
+  <script src="/people.js" defer></script>
+  <script type="module" src="/branding.js"></script>
+  <script type="module" src="/sales-setup.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "id": "app.osscloud.bridge",
+  "name": "OSS Cloud launcher bridge",
+  "description": "Connects Mattermost inside the launcher to the hub: notifications on this device, unread badges, opening a post from a notification. Installed by scripts/setup-chat-notify.sh.",
+  "version": "1.0.2",
+  "min_server_version": "10.0.0",
+  "webapp": {
+    "bundle_path": "webapp/dist/main.js"
+  }
+}

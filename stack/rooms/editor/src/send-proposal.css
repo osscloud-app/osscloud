@@ -1,0 +1,30 @@
+/* The Send proposal dialog (editor and room list), in the design system's colours. */
+.sp { width: min(640px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; border: 1px solid var(--oss-line); border-radius: var(--oss-radius-lg); background: var(--oss-surface); color: var(--oss-ink); font: 14px/1.5 var(--oss-font); box-shadow: 0 20px 60px rgb(0 0 0 / 0.25); }
+.sp::backdrop { background: var(--oss-scrim); }
+.sp-form { display: grid; gap: 12px; padding: 20px 22px; }
+.sp-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sp-head h2 { margin: 0; font-size: 18px; }
+.sp-x { min-width: 32px; min-height: 32px; border: 0; border-radius: var(--oss-radius); background: transparent; color: var(--oss-ink-2); font-size: 22px; line-height: 1; cursor: pointer; }
+.sp-x:hover { background: var(--oss-surface-2); }
+.sp-to { display: grid; gap: 6px; margin: 0; padding: 10px 12px; border: 1px solid var(--oss-line); border-radius: var(--oss-radius-lg); }
+.sp-to legend { padding: 0 4px; font-weight: 600; }
+.sp-check { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.sp-check input { width: 18px; height: 18px; margin: 0; }
+.sp-field { display: grid; gap: 4px; font-weight: 600; }
+.sp-field input, .sp-field textarea { padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--oss-line) 60%, var(--oss-ink-3)); border-radius: var(--oss-radius-sm); background: var(--oss-surface); color: var(--oss-ink); font: inherit; font-weight: 400; }
+.sp-field textarea { resize: vertical; min-height: 180px; }
+.sp :focus-visible { outline: 2px solid var(--oss-focus); outline-offset: 2px; }
+.sp-muted { margin: 0; color: var(--oss-ink-2); font-weight: 400; }
+.sp-bad { margin: 0; color: var(--oss-bad); }
+.sp-good { margin: 0; color: var(--oss-ok); font-weight: 600; }
+.sp-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.sp-btn { min-height: 36px; padding: 6px 14px; border: 1px solid color-mix(in srgb, var(--oss-line) 60%, var(--oss-ink-3)); border-radius: var(--oss-radius); background: var(--oss-surface); color: var(--oss-ink); font: inherit; font-weight: 600; cursor: pointer; }
+.sp-btn:hover:not(:disabled) { background: var(--oss-surface-2); }
+.sp-btn.primary { border-color: var(--oss-primary); background: var(--oss-primary); color: var(--oss-on-primary); }
+.sp-btn.primary:hover:not(:disabled) { border-color: var(--oss-primary-hover); background: var(--oss-primary-hover); }
+.sp-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.sp.sp-confirm { width: min(460px, calc(100vw - 32px)); }
+.sp-lines { display: grid; gap: 8px; }
+.sp-warn { margin: 0; color: var(--oss-ink); font-weight: 600; }
+.sp-btn.danger { border-color: var(--oss-bad); background: var(--oss-bad); color: var(--oss-surface); }
+.sp-btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--oss-bad) 85%, var(--oss-ink)); }

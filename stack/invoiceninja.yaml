@@ -1,0 +1,84 @@
+# Invoice Ninja. Profile: invoice.
+# Minimum version: 5.13.28.
+# Licence: Elastic License v2.
+# The debian image runs php-fpm + queue workers + scheduler (supervisord);
+# nginx serves static files and passes PHP to it, as in upstream's compose.
+
+x-in-env: &in-env
+  APP_URL: https://${INVOICE_HOST}
+  APP_KEY: ${INVOICENINJA_APP_KEY}
+  APP_ENV: production
+  APP_DEBUG: "false"
+  REQUIRE_HTTPS: "true"
+  TRUSTED_PROXIES: "*"   # only reachable from Caddy/nginx on the internal network
+  PDF_GENERATOR: snappdf
+  IS_DOCKER: "true"
+  FILESYSTEM_DISK: debian_docker
+  DB_CONNECTION: mysql
+  DB_HOST: mysql
+  DB_PORT: 3306
+  DB_DATABASE: invoiceninja
+  DB_USERNAME: invoiceninja
+  DB_PASSWORD: ${INVOICENINJA_DB_PASSWORD}
+  CACHE_DRIVER: redis
+  QUEUE_CONNECTION: redis
+  SESSION_DRIVER: redis
+  REDIS_HOST: valkey
+  REDIS_PORT: 6379
+  REDIS_PASSWORD: ${VALKEY_PASSWORD}
+  REDIS_DB: 2
+  REDIS_CACHE_DB: 3
+  IN_USER_EMAIL: ${INVOICENINJA_ADMIN_EMAIL}
+  IN_PASSWORD: ${INVOICENINJA_ADMIN_PASSWORD}
+  MAIL_MAILER: smtp
+  MAIL_HOST: ${SMTP_HOST}
+  MAIL_PORT: ${SMTP_PORT}
+  MAIL_USERNAME: ${SMTP_USER}
+  MAIL_PASSWORD: ${SMTP_PASSWORD}
+  MAIL_ENCRYPTION: tls
+  MAIL_FROM_ADDRESS: ${SMTP_FROM}
+  MAIL_FROM_NAME: ${SMTP_FROM_NAME}
+  SCOUT_DRIVER: "null"
+  # Single sign-on via Authentik. Invoice Ninja only links OIDC to users that
+  # already exist (invite them in Invoice Ninja first, same email).
+  OIDC_ISSUER: https://${AUTH_HOST}/application/o/invoiceninja/
+  OIDC_CLIENT_ID: invoiceninja
+  OIDC_CLIENT_SECRET: ${INVOICENINJA_OIDC_SECRET}
+  OIDC_SCOPES: openid profile email
+  OIDC_PROVIDER_LABEL: Company sign-in
+
+services:
+  invoiceninja:
+    image: invoiceninja/invoiceninja-debian:${INVOICENINJA_VERSION}
+    profiles: [invoice]
+    restart: unless-stopped
+    mem_limit: 1g
+    environment: *in-env
+    volumes:
+      - invoiceninja_public:/var/www/html/public
+      - invoiceninja_storage:/var/www/html/storage
+    depends_on:
+      mysql: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+
+  invoiceninja-nginx:
+    image: nginx:${NGINX_VERSION}
+    profiles: [invoice]
+    restart: unless-stopped
+    mem_limit: 64m
+    volumes:
+      - ./stack/invoiceninja/nginx:/etc/nginx/conf.d:ro
+      - invoiceninja_public:/var/www/html/public:ro
+      - invoiceninja_storage:/var/www/html/storage:ro
+    depends_on:
+      - invoiceninja
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/health >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
+
+volumes:
+  invoiceninja_public:
+  invoiceninja_storage:

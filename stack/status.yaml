@@ -1,0 +1,67 @@
+# Status page: Kener, a public status page with incidents and maintenance.
+# Profile: status.
+#
+# One per workspace, for its own services (for example, a web app or API),
+# checked from this server. The public page is at STATUS_HOST
+# (status.<domain>); its admin (/manage) is opened from the hub and signs in
+# through Authentik (provider "kener", stack-sso.yaml).
+#
+# scripts/setup-status.sh does the one-time setup: the database, the
+# break-glass local admin (status-admin@<DOMAIN>, password "Kener-" + KENER_ADMIN_PASSWORD),
+# Authentik sign-in, roles, branding and the Chat alert webhook.
+#
+# Data is in the workspace's Postgres (database "kener"), in the nightly dump.
+# Its queue and cache are in a Redis of its own (status-redis).
+
+services:
+  status:
+    image: rajnandan1/kener:${KENER_VERSION}
+    profiles: [status]
+    restart: unless-stopped
+    mem_limit: 768m
+    security_opt: ["no-new-privileges:true"]
+    # Everything lives in Postgres (uploaded images too); Node only needs /tmp.
+    read_only: true
+    tmpfs: [/tmp]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    environment:
+      KENER_SECRET_KEY: ${KENER_SECRET_KEY}
+      # Must match what browsers use, or every form is refused (CSRF).
+      ORIGIN: https://${STATUS_HOST:-status.${DOMAIN}}
+      DATABASE_URL: postgresql://kener:${KENER_DB_PASSWORD}@postgres:5432/kener
+      REDIS_URL: redis://status-redis:6379
+      # Mail for subscriber updates, invitations and email alerts (SES).
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_NAME:-Status} <${SMTP_FROM:-}>
+      SMTP_SECURE: "0"
+      # Break-glass: "true" shows the email/password form again when sign-in
+      # through Authentik is broken. Remove it afterwards.
+      KENER_FORCE_LOCAL_LOGIN: ${KENER_FORCE_LOCAL_LOGIN:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+      status-redis: { condition: service_healthy }
+    # The image ships its own healthcheck (/healthcheck).
+
+  status-redis:
+    image: valkey/valkey:${VALKEY_VERSION}
+    profiles: [status]
+    restart: unless-stopped
+    mem_limit: 96m
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    # Only queues and cache: nothing on disk. noeviction: Kener's job queue
+    # (BullMQ) never loses jobs to eviction.
+    command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5

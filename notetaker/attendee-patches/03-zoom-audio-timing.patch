@@ -1,0 +1,73 @@
+diff --git a/bots/bot_controller/gstreamer_pipeline.py b/bots/bot_controller/gstreamer_pipeline.py
+index e0364463..0160a2c7 100644
+--- a/bots/bot_controller/gstreamer_pipeline.py
++++ b/bots/bot_controller/gstreamer_pipeline.py
+@@ -25,7 +25,30 @@ def _x264_options():
+     quality = quality if re.fullmatch(r"[0-9]{1,2}", quality) else "21"
+     max_kbps = os.getenv("NOTETAKER_X264_MAX_KBPS", "5000")
+     max_kbps = max_kbps if re.fullmatch(r"[0-9]{3,5}", max_kbps) else "5000"
+-    return f'tune=zerolatency speed-preset={preset} pass=qual quantizer={quality} key-int-max=60 option-string="vbv-maxrate={max_kbps}:vbv-bufsize={int(max_kbps) * 2}"'
++    # Encoder threads: x264's default is 1.5 per host core (12 on 8 cores), far
++    # more than the bot's CPU quota (NOTETAKER_BOT_CPU_QUOTA, 2 cores). Bursts
++    # of that many threads used up each 100 ms quota period early and the
++    # kernel paused the whole bot, audio callbacks included, for the rest of it.
++    threads = os.getenv("NOTETAKER_X264_THREADS", "2")
++    threads = threads if re.fullmatch(r"[1-9]|1[0-6]", threads) else "2"
++    return f'tune=zerolatency speed-preset={preset} pass=qual quantizer={quality} key-int-max=60 threads={threads} option-string="vbv-maxrate={max_kbps}:vbv-bufsize={int(max_kbps) * 2}"'
++
++
++def _audio_ns_per_byte(audio_format):
++    # oss-notetaker patch: nanoseconds of audio per byte of this raw format,
++    # for timestamping audio by how much has arrived (see
++    # on_mixed_audio_raw_data_received_callback).
++    import re
++
++    rate = int((re.search(r"rate=(\d+)", audio_format) or [0, 32000])[1])
++    channels = int((re.search(r"channels=(\d+)", audio_format) or [0, 1])[1])
++    width = 4 if "F32" in audio_format or "S32" in audio_format else 2
++    return 1e9 / (rate * channels * width)
++
++
++# oss-notetaker patch: how far the counted audio clock may drift from the
++# arrival clock before it is reset to arrival (a real gap, such as a pause).
++_AUDIO_RESYNC_NS = 400 * 1000 * 1000
+ 
+ logger = logging.getLogger(__name__)
+ 
+@@ -66,6 +89,8 @@ class GstreamerPipeline:
+         self.audio_recording_active = False
+ 
+         self.start_time_ns = None  # Will be set on first frame/audio sample
++        self.audio_next_pts = {}  # oss-notetaker patch: counted audio clock per source
++        self.audio_ns_per_byte = _audio_ns_per_byte(audio_format)
+ 
+         # Pause state tracking
+         self.pause_timer_id = None
+@@ -89,6 +114,7 @@ class GstreamerPipeline:
+     def setup(self):
+         """Initialize GStreamer pipeline for combined MP4 recording with audio and video"""
+         self.start_time_ns = None
++        self.audio_next_pts = {}
+ 
+         # Setup muxer based on output format
+         if self.output_format == self.OUTPUT_FORMAT_MP4:
+@@ -284,7 +310,18 @@ class GstreamerPipeline:
+                 self.start_time_ns = current_time_ns
+ 
+             # Calculate timestamp relative to same start time as video
+-            buffer.pts = current_time_ns - self.start_time_ns
++            arrival_pts = current_time_ns - self.start_time_ns
++            # oss-notetaker patch: timestamp audio by how much has arrived, not
++            # by when the callback ran. A late callback (the bot paused for a
++            # moment) used to put a gap in the timestamps, and audiorate filled
++            # it with silence and then dropped the late samples: clicks and
++            # dropouts. Reset to the arrival time only after a real gap.
++            pts = self.audio_next_pts.get(audio_appsrc_idx)
++            if pts is None or abs(arrival_pts - pts) > _AUDIO_RESYNC_NS:
++                pts = arrival_pts
++            buffer.pts = pts
++            buffer.duration = int(len(buffer_bytes) * self.audio_ns_per_byte)
++            self.audio_next_pts[audio_appsrc_idx] = pts + buffer.duration
+ 
+             ret = audio_appsrc.emit("push-buffer", buffer)
+             if ret != Gst.FlowReturn.OK:

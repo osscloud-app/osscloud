@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Meeting recording</title>
+  <link rel="icon" href="data:,">
+  <script src="/appearance.js"></script>
+  <link rel="stylesheet" href="/tokens.css">
+  <!-- The workspace's brand (People > Branding); empty until one is set. -->
+  <link rel="stylesheet" href="/.oss-brand/tokens.css" id="brand-css">
+  <link rel="stylesheet" href="/notetaker.css">
+</head>
+<body>
+  <!-- A shared meeting: the page people outside the workspace
+       open from a share link, /notetaker-share.html#<token>. Outside the
+       workspace's sign-in; it can only reach /notetaker-share/*, which shows
+       this one meeting's video, summary and transcript. -->
+  <main class="meeting share">
+    <header>
+      <h1 id="title">Meeting recording</h1>
+      <p class="muted" id="meta"></p>
+    </header>
+
+    <p class="notice" id="notice" role="status" aria-live="polite" hidden></p>
+
+    <section class="card col gate" id="gate" hidden aria-labelledby="gateTitle">
+      <h2 id="gateTitle">Confirm it's you</h2>
+      <p class="muted" id="gateText">This recording is shared with invited people only. Type your email address and we'll send you a code.</p>
+      <form id="emailForm" class="row">
+        <label class="sr" for="email">Email address</label>
+        <input type="email" id="email" class="grow" placeholder="you@example.com" autocomplete="email" required>
+        <button type="submit" class="primary" id="emailGo">Send me a code</button>
+      </form>
+      <form id="codeForm" class="row" hidden>
+        <label class="sr" for="code">Code from the email</label>
+        <input type="text" id="code" class="grow" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code" required>
+        <button type="submit" class="primary" id="codeGo">Open</button>
+        <button type="button" class="link" id="again">Use another address</button>
+      </form>
+    </section>
+
+    <div class="layout" id="layout" hidden>
+      <div class="left">
+        <div class="player" id="playerBox" hidden>
+          <video id="video" controls preload="metadata" playsinline></video>
+        </div>
+        <p class="muted small" id="foot"></p>
+      </div>
+
+      <div class="right" id="side">
+        <div class="tabbar" id="tabs" hidden>
+          <div class="tabs" role="tablist">
+            <button type="button" role="tab" id="tabSummary" aria-selected="true" aria-controls="summaryPanel">Summary</button>
+            <button type="button" role="tab" id="tabActions" aria-selected="false" aria-controls="actionsPanel">Next steps</button>
+            <button type="button" role="tab" id="tabTranscript" aria-selected="false" aria-controls="transcriptPanel">Transcript</button>
+          </div>
+        </div>
+
+        <section class="card col panel" id="summaryPanel" role="tabpanel" aria-labelledby="tabSummary" hidden>
+          <p id="overview" hidden></p>
+          <p class="muted small">Click any line to play that moment.</p>
+          <div id="purposeBox" hidden>
+            <h2>Meeting purpose</h2>
+            <div id="purpose"></div>
+          </div>
+          <div id="takeawaysBox" hidden>
+            <h2>Key takeaways</h2>
+            <ul id="takeaways" class="segs"></ul>
+          </div>
+          <div id="topicsBox" hidden>
+            <h2>Topics</h2>
+            <div id="topics"></div>
+          </div>
+          <p class="muted small ai">Written by AI (Claude) from the transcript. Check anything important against the recording.</p>
+        </section>
+
+        <section class="card col panel" id="actionsPanel" role="tabpanel" aria-labelledby="tabActions" hidden>
+          <ul id="actionItems" class="todo"></ul>
+        </section>
+
+        <section class="card col panel" id="transcriptPanel" role="tabpanel" aria-labelledby="tabTranscript" hidden>
+          <input type="search" id="find" placeholder="Search the transcript" aria-label="Search the transcript" autocomplete="off">
+          <div id="lines" class="lines" tabindex="0" aria-label="Transcript lines"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <script src="/notetaker-common.js"></script>
+  <script src="/notetaker-share.js"></script>
+</body>
+</html>

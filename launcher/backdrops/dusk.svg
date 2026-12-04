@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Mountain ridges and a lake at dusk">
+  <!-- Default launcher backdrop: an original illustration (no third-party
+       image), used until the monthly Unsplash photos are set up. -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="610" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0a0f2e"/>
+      <stop offset=".38" stop-color="#22265f"/>
+      <stop offset=".62" stop-color="#5b3b78"/>
+      <stop offset=".80" stop-color="#b75f72"/>
+      <stop offset=".92" stop-color="#e8946c"/>
+      <stop offset="1" stop-color="#f7c58c"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="760" cy="350" r="560" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffe2b0" stop-opacity=".85"/>
+      <stop offset=".25" stop-color="#ffb889" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#ff9a7a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="haze" x1="0" y1="560" x2="0" y2="760" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f3b48a" stop-opacity="0"/>
+      <stop offset="1" stop-color="#f3b48a" stop-opacity=".22"/>
+    </linearGradient>
+    <linearGradient id="lake" x1="0" y1="905" x2="0" y2="1250" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3a2f5e"/>
+      <stop offset=".35" stop-color="#1c1d45"/>
+      <stop offset="1" stop-color="#0a0c24"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="905" x2="0" y2="1080" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffd3a1" stop-opacity=".7"/>
+      <stop offset="1" stop-color="#ffd3a1" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1920" height="1080" fill="url(#sky)"/>
+
+  <!-- stars, fading toward the horizon -->
+  <g fill="#fff">
+    <circle cx="140" cy="70" r="1.6" opacity=".8"/><circle cx="310" cy="150" r="1.1" opacity=".6"/>
+    <circle cx="455" cy="48" r="1.4" opacity=".7"/><circle cx="620" cy="120" r="1" opacity=".5"/>
+    <circle cx="780" cy="40" r="1.7" opacity=".85"/><circle cx="905" cy="175" r="1" opacity=".45"/>
+    <circle cx="1040" cy="90" r="1.3" opacity=".7"/><circle cx="1190" cy="35" r="1" opacity=".55"/>
+    <circle cx="1350" cy="130" r="1.5" opacity=".6"/><circle cx="1500" cy="60" r="1.2" opacity=".75"/>
+    <circle cx="1660" cy="160" r="1" opacity=".45"/><circle cx="1800" cy="85" r="1.6" opacity=".8"/>
+    <circle cx="70" cy="230" r="1" opacity=".4"/><circle cx="520" cy="250" r="1.1" opacity=".35"/>
+    <circle cx="990" cy="260" r="1" opacity=".3"/><circle cx="1580" cy="240" r="1.1" opacity=".35"/>
+    <circle cx="1870" cy="215" r="1" opacity=".4"/><circle cx="240" cy="300" r=".9" opacity=".25"/>
+  </g>
+
+  <!-- low sun and its glow -->
+  <rect width="1920" height="1080" fill="url(#glow)"/>
+  <circle cx="760" cy="350" r="62" fill="#ffe7bd"/>
+
+  <!-- landscape, raised so the horizon shows above the bottom row of tiles -->
+  <g transform="translate(0 -170)">
+  <!-- ridges, far to near (atmospheric perspective) -->
+  <path fill="#8b6a98" opacity=".9" d="M0 622 L120 566 L205 600 L330 528 L440 588 L560 546 L690 606 L820 506 L930 566 L1060 532 L1180 588 L1300 528 L1420 580 L1560 514 L1690 588 L1810 548 L1920 598 V1080 H0 Z"/>
+  <rect y="560" width="1920" height="200" fill="url(#haze)"/>
+  <path fill="#5c4a80" d="M0 702 L150 626 L262 682 L400 596 L520 668 L640 614 L780 690 L900 604 L1022 662 L1142 618 L1262 690 L1392 632 L1522 700 L1652 622 L1792 680 L1920 642 V1080 H0 Z"/>
+  <path fill="#3b336a" d="M0 782 L182 694 L302 760 L472 676 L602 752 L762 704 L902 782 L1052 694 L1202 772 L1352 714 L1502 790 L1662 704 L1802 762 L1920 724 V1080 H0 Z"/>
+  <path fill="#24224f" d="M0 862 C200 806 360 832 520 822 C700 808 820 862 1000 852 C1180 842 1300 802 1480 822 C1660 842 1800 812 1920 832 V1080 H0 Z"/>
+
+  <!-- treeline along the near shore -->
+  <g fill="#15163a">
+    <path d="M0 910 L0 878 L14 852 L28 880 L40 846 L54 882 L66 860 L80 884 L92 842 L106 886 L118 864 L132 888 L146 848 L160 890 L172 868 L186 892 L200 856 L214 894 L230 872 L244 896 L260 860 L276 898 L290 878 L306 900 L320 866 L336 902 L350 884 L366 904 L380 872 L396 906 L420 906 Z"/>
+    <path d="M1500 906 L1514 870 L1528 896 L1542 858 L1556 892 L1570 866 L1584 890 L1598 850 L1614 888 L1628 862 L1642 886 L1658 846 L1674 884 L1688 860 L1704 882 L1720 840 L1736 880 L1750 856 L1766 878 L1782 836 L1798 876 L1812 852 L1828 874 L1844 832 L1860 872 L1876 850 L1892 870 L1906 828 L1920 866 L1920 906 Z"/>
+  </g>
+
+  <!-- lake with the sun's reflection -->
+  <rect y="905" width="1920" height="345" fill="url(#lake)"/>
+  <g fill="url(#shine)">
+    <rect x="696" y="912" width="128" height="4" rx="2"/>
+    <rect x="670" y="926" width="180" height="3" rx="1.5" opacity=".8"/>
+    <rect x="714" y="940" width="92" height="3" rx="1.5" opacity=".8"/>
+    <rect x="650" y="956" width="220" height="2.5" rx="1.25" opacity=".6"/>
+    <rect x="730" y="972" width="60" height="2.5" rx="1.25" opacity=".6"/>
+    <rect x="682" y="992" width="156" height="2" rx="1" opacity=".45"/>
+    <rect x="740" y="1014" width="40" height="2" rx="1" opacity=".4"/>
+  </g>
+  <path d="M0 905 H1920" stroke="#f3b48a" stroke-opacity=".18" stroke-width="2"/>
+  </g>
+</svg>

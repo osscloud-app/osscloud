@@ -1,0 +1,134 @@
+{
+  "id": "provision-errors",
+  "name": "Provision · errors",
+  "active": false,
+  "nodes": [
+    {
+      "id": "err",
+      "name": "When provisioning fails",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "fmt",
+      "name": "Write alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Code: stack/n8n/provisioning/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('sync.js').readSettings(fs);\n// A provisioning workflow failed as a whole (e.g. Authentik unreachable).\n// Email the admins, at most once every 6 hours for the same message.\nconst e = $input.first().json;\nconst msg = (e.execution && e.execution.error && e.execution.error.message) || 'unknown error';\nconst memo = $getWorkflowStaticData('global');\nconst key = `${e.workflow && e.workflow.name}: ${msg}`;\nif (memo.last === key && Date.now() - (memo.at || 0) < 6 * 3600 * 1000) return [];\nmemo.last = key; memo.at = Date.now();\nif (!(settings.mail && settings.mail.enabled) || !(settings.alertEmails || []).length) return [{ json: { skipped: 'mail not set up', key } }];\nreturn [{ json: { from: settings.mail.from, to: settings.alertEmails.join(','),\n  subject: `[${settings.workspaceName || 'Workspace'}] Provisioning stopped: ${msg}`.slice(0, 200),\n  text: `${key}\\n\\nNode: ${(e.execution && e.execution.lastNodeExecuted) || '?'}\\nRun: ${(e.execution && e.execution.url) || '?'}\\n\\n` +\n    'No accounts were deleted. The hourly sync tries again by itself; this email repeats at most every 6 hours.\\n' } }];\n"
+      }
+    },
+    {
+      "id": "hasmail",
+      "name": "Email to send?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "has-to",
+              "leftValue": "={{ $json.to }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "mail",
+      "name": "Send email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        720,
+        -100
+      ],
+      "parameters": {
+        "fromEmail": "={{ $json.from }}",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "prov-smtp",
+          "name": "Provisioning email (SMTP)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "When provisioning fails": {
+      "main": [
+        [
+          {
+            "node": "Write alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write alert": {
+      "main": [
+        [
+          {
+            "node": "Email to send?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email to send?": {
+      "main": [
+        [
+          {
+            "node": "Send email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "description": "Emails the workspace's admins when Provision · Sync fails as a whole."
+}

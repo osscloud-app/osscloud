@@ -1,0 +1,142 @@
+# Nightly: published security advisories and image CVEs that affect what
+# main pins (docs/UPDATES.md, Security fixes), and upstream projects that are
+# dying or changing their licence (Upstream health). Findings become GitHub
+# issues (one per pinned app version, labelled security/<severity>, or one
+# per upstream finding, labelled upstream) that close themselves once no
+# longer reported, and a message in Chat.
+# Mondays at 08:00 UTC: only the weekly digest in Chat.
+# Every job runs only when the repository has ops/advisories-reviewed.tsv.
+#
+# Secret (optional): SECURITY_WEBHOOK_URL, a Mattermost incoming webhook.
+name: Advisories
+
+on:
+  schedule:
+    - cron: "17 3 * * *"    # nightly, 03:17 UTC
+    - cron: "0 8 * * 1"     # Monday digest, 08:00 UTC
+  workflow_dispatch:
+    inputs:
+      digest:
+        description: Run only the weekly digest
+        type: boolean
+        default: false
+      dry_run:
+        description: Print what would change, without changing issues or posting to Chat
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: advisories-${{ (github.event.schedule == '0 8 * * 1' || inputs.digest) && 'digest' || 'nightly' }}
+  cancel-in-progress: false
+
+jobs:
+  # on=true when ops/advisories-reviewed.tsv exists.
+  enabled:
+    runs-on: ubuntu-24.04
+    outputs:
+      on: ${{ steps.check.outputs.on }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: ops
+      - id: check
+        run: |
+          if [ -f ops/advisories-reviewed.tsv ]; then echo "on=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::no ops/advisories-reviewed.tsv: nothing to do"; fi
+
+  advisories:
+    needs: enabled
+    if: needs.enabled.outputs.on == 'true' && github.event.schedule != '0 8 * * 1' && !inputs.digest
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Advisories and upstream health for the pinned versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SECURITY_WEBHOOK_URL: ${{ secrets.SECURITY_WEBHOOK_URL }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        # Exit code 1 means findings; the job stays green.
+        run: python3 -I scripts/check-advisories.py --issues $DRY_RUN ${SECURITY_WEBHOOK_URL:+--notify "$SECURITY_WEBHOOK_URL"} || true
+
+  digest:
+    needs: enabled
+    if: needs.enabled.outputs.on == 'true' && (github.event.schedule == '0 8 * * 1' || inputs.digest)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Weekly digest of pull requests, security issues and majors to approve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SECURITY_WEBHOOK_URL: ${{ secrets.SECURITY_WEBHOOK_URL }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: python3 -I scripts/check-advisories.py --digest $DRY_RUN ${SECURITY_WEBHOOK_URL:+--notify "$SECURITY_WEBHOOK_URL"}
+
+  # Critical CVEs with a fix available, in every image the release pins. One
+  # issue, rewritten each night. Trivy runs as its image pinned by digest.
+  images:
+    needs: enabled
+    if: needs.enabled.outputs.on == 'true' && github.event.schedule != '0 8 * * 1' && !inputs.digest
+    runs-on: ubuntu-24.04
+    env:
+      TRIVY: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan every pinned image
+        run: |
+          cp .env.example .env
+          docker compose --profile '*' config --images 2>/dev/null | sort -u > images.txt; rm .env
+          {
+            echo "Critical CVEs with a fixed version available, in the images versions.env pins on main."
+            echo "Updated $(date -u +%Y-%m-%d) by .github/workflows/advisories.yml. Fix by bumping the image (Renovate) or waiting for upstream."
+            echo
+            echo "| Image | Critical (fixable) | Packages |"
+            echo "|---|---|---|"
+          } > report.md
+          total=0
+          # ignores <image>: the CVEs ops/scan-ignore.tsv accepts for the image's repository, as a Trivy ignore file.
+          ignores() { : > "$RUNNER_TEMP/ignore"; [ -f ops/scan-ignore.tsv ] || return 0; awk -F'\t' -v r="${1%:*}" '!/^#/ && $1 == r { print $2 " exp:" $3 }' ops/scan-ignore.tsv > "$RUNNER_TEMP/ignore"; }
+          while read -r img; do
+            [ -n "$img" ] || continue
+            # Scans one image at a time and clears the layer cache.
+            ignores "$img"
+            if docker run --rm -v trivy-db:/root/.cache/trivy/db -v "$RUNNER_TEMP/ignore:/ignore:ro" "$TRIVY" image --quiet --scanners vuln \
+                 --severity CRITICAL --ignore-unfixed --format json --ignorefile /ignore "$img" > scan.json 2> scan.err; then
+              n=$(jq '[.Results[]?.Vulnerabilities[]?] | length' scan.json)
+              pkgs=$(jq -r '[.Results[]?.Vulnerabilities[]? | "\(.PkgName) \(.InstalledVersion)→\(.FixedVersion)"] | unique | .[:6] | join(", ")' scan.json)
+            else
+              n="?"; pkgs="scan failed: $(tail -1 scan.err | cut -c1-120)"
+            fi
+            echo "$img: $n"
+            if [ "$n" != 0 ]; then echo "| \`$img\` | $n | $pkgs |" >> report.md; fi
+            [ "$n" = "?" ] || total=$((total + n))
+            docker image prune -af >/dev/null 2>&1 || true
+          done < images.txt
+          echo "total=$total" >> "$GITHUB_OUTPUT"
+          echo "TOTAL=$total" >> "$GITHUB_ENV"
+      - name: Update the report issue
+        run: |
+          title="Image scan: critical CVEs with fixes"
+          gh label create security --force --color B60205 >/dev/null 2>&1 || true
+          num=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -1)
+          if [ "$TOTAL" = 0 ]; then
+            [ -z "$num" ] || gh issue close "$num" --comment "No critical CVEs with fixes on $(date -u +%Y-%m-%d)."
+            exit 0
+          fi
+          if [ -n "$num" ]; then gh issue edit "$num" --body-file report.md
+          else gh issue create --title "$title" --body-file report.md --label security; fi

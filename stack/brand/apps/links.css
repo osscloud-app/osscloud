@@ -1,0 +1,69 @@
+/* Links (Shlink web client 4.9): primary buttons, the header and selected
+   tab, links, checkboxes, progress bars, focus rings, corners and font. It
+   switches with data-theme="dark" on <html> (its own theme setting). Its
+   Tailwind build writes the brand blue into each class, so those classes are
+   recoloured here, colours only, inside its own layers. Chart colours stay. */
+:root {
+  --oss-lk-primary: var(--oss-light-primary);
+  --oss-lk-primary-hover: var(--oss-light-primary-hover);
+  --oss-lk-on-primary: var(--oss-light-on-primary);
+  --oss-lk-link: var(--oss-light-link);
+  --oss-lk-focus: var(--oss-light-focus);
+  --oss-lk-main: var(--oss-light-primary);
+  --oss-lk-on-main: var(--oss-light-on-primary);
+  --color-lm-brand: var(--oss-light-primary);
+  --color-dm-brand: var(--oss-dark-primary);
+  --color-dm-main: color-mix(in srgb, var(--oss-dark-primary) 30%, #0b0f14);
+  --font-sans: var(--oss-font);
+  --radius-sm: var(--oss-radius-sm);
+  --radius-md: var(--oss-radius);
+}
+html[data-theme="dark"] {
+  --oss-lk-primary: var(--oss-dark-primary);
+  --oss-lk-primary-hover: var(--oss-dark-primary-hover);
+  --oss-lk-on-primary: var(--oss-dark-on-primary);
+  --oss-lk-link: var(--oss-dark-link);
+  --oss-lk-focus: var(--oss-dark-focus);
+  --oss-lk-main: color-mix(in srgb, var(--oss-dark-primary) 30%, #0b0f14);
+  --oss-lk-on-main: #ffffff;
+}
+
+@layer base {
+  a { color: var(--oss-lk-link); }
+  a:focus-visible { outline-color: color-mix(in srgb, var(--oss-lk-focus) 50%, transparent); }
+}
+
+@layer utilities {
+  .bg-lm-brand, .dark\:bg-dm-brand, .checked\:bg-lm-brand:checked, .dark\:checked\:bg-dm-brand:checked,
+  .highlight\:bg-lm-brand:is(:hover, :focus-visible), .dark\:highlight\:bg-dm-brand:is(:hover, :focus-visible) {
+    background-color: var(--oss-lk-primary);
+  }
+  .highlight\:bg-lm-brand-dark:is(:hover, :focus-visible), .dark\:highlight\:bg-dm-brand-dark:is(:hover, :focus-visible) {
+    background-color: var(--oss-lk-primary-hover);
+  }
+  .border-lm-brand, .dark\:border-dm-brand { border-color: var(--oss-lk-primary); }
+  .border-b-lm-brand, .dark\:border-b-dm-brand { border-bottom-color: var(--oss-lk-primary); }
+  .highlight\:border-lm-brand-dark:is(:hover, :focus-visible), .dark\:highlight\:border-dm-brand-dark:is(:hover, :focus-visible) {
+    border-color: var(--oss-lk-primary-hover);
+  }
+  .text-lm-brand, .dark\:text-dm-brand, .highlight\:text-lm-brand:is(:hover, :focus-visible),
+  .dark\:highlight\:text-dm-brand:is(:hover, :focus-visible), .highlight\:text-lm-brand-dark:is(:hover, :focus-visible),
+  .dark\:highlight\:text-dm-brand-dark:is(:hover, :focus-visible) {
+    color: var(--oss-lk-link);
+  }
+  .bg-lm-main, .dark\:bg-dm-main { background-color: var(--oss-lk-main); }
+  .border-t-lm-main, .dark\:border-t-dm-main { border-top-color: var(--oss-lk-main); }
+
+  .bg-lm-brand.text-white, .bg-lm-brand.\[\&\]\:text-white,
+  .highlight\:bg-lm-brand.highlight\:text-white:is(:hover, :focus-visible) {
+    color: var(--oss-lk-on-primary);
+  }
+  .bg-lm-main.text-white, .bg-lm-main .text-white { color: var(--oss-lk-on-main); }
+
+  .focus-ring:focus-visible, .focus-within\:focus-within-ring:focus-within:focus-within {
+    --tw-ring-color: color-mix(in srgb, var(--oss-lk-focus) 50%, transparent);
+  }
+  .focus-visible\:inset-ring-lm-brand\/50:focus-visible, .dark\:focus-visible\:inset-ring-dm-brand\/50:focus-visible {
+    --tw-inset-ring-color: color-mix(in srgb, var(--oss-lk-focus) 50%, transparent);
+  }
+}

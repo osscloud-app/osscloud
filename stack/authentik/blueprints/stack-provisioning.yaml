@@ -1,0 +1,474 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# Who gets which app, and the hook that tells n8n when that changes.
+# Applied automatically (mounted at /blueprints/custom).
+#
+# - Per app, two groups: app-<app> (member) and app-<app>-admin (admin; also
+#   counts as member). Their `provision` attributes are the app registry the
+#   n8n "Provision" workflows read. To add an app: add its two groups
+#   here and an adapter workflow in stack/n8n/workflows/; the next sync gives
+#   every member an account.
+# - Apps that sign in through Authentik only let in members (and `admins`,
+#   as break-glass): bindings below. Twenty and Plane sit behind the shared
+#   forward-auth provider, so Caddy checks their groups instead.
+# - svc-provisioning: n8n's read access (plus writing sync status onto users).
+#   svc-people: the launcher's People page (workspace admins manage people).
+# - Every change to a user or an app group is posted to n8n, which re-reads
+#   Authentik and makes each app match. Removing access deactivates, never
+#   deletes.
+version: 1
+metadata:
+  name: OSS stack - provisioning
+  labels:
+    blueprints.goauthentik.io/description: App groups, access bindings and the n8n provisioning hook
+entries:
+  # The groups and applications referenced below come from these two.
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers: { name: OSS stack - core }
+      required: true
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers: { name: OSS stack - app SSO }
+      required: true
+
+  # --- app groups (the registry) -------------------------------------------
+  # provision.app: the launcher's app id and Compose profile.
+  # provision.adapter: which n8n adapter workflow ("Provision · <adapter>").
+  - model: authentik_core.group
+    id: app-crm
+    identifiers: { name: app-crm }
+    attrs: { name: app-crm, attributes: { provision: { app: crm, label: CRM, adapter: twenty, role: member } } }
+  - model: authentik_core.group
+    id: app-crm-admin
+    identifiers: { name: app-crm-admin }
+    attrs: { name: app-crm-admin, attributes: { provision: { app: crm, label: CRM, adapter: twenty, role: admin } } }
+  - model: authentik_core.group
+    id: app-chat
+    identifiers: { name: app-chat }
+    attrs: { name: app-chat, attributes: { provision: { app: chat, label: Chat, adapter: mattermost, role: member } } }
+  - model: authentik_core.group
+    id: app-chat-admin
+    identifiers: { name: app-chat-admin }
+    attrs: { name: app-chat-admin, attributes: { provision: { app: chat, label: Chat, adapter: mattermost, role: admin } } }
+  - model: authentik_core.group
+    id: app-booking
+    identifiers: { name: app-booking }
+    attrs: { name: app-booking, attributes: { provision: { app: booking, label: Booking, adapter: calcom, role: member } } }
+  - model: authentik_core.group
+    id: app-booking-admin
+    identifiers: { name: app-booking-admin }
+    attrs: { name: app-booking-admin, attributes: { provision: { app: booking, label: Booking, adapter: calcom, role: admin } } }
+  - model: authentik_core.group
+    id: app-sign
+    identifiers: { name: app-sign }
+    attrs: { name: app-sign, attributes: { provision: { app: sign, label: Sign, adapter: documenso, role: member } } }
+  - model: authentik_core.group
+    id: app-sign-admin
+    identifiers: { name: app-sign-admin }
+    attrs: { name: app-sign-admin, attributes: { provision: { app: sign, label: Sign, adapter: documenso, role: admin } } }
+  - model: authentik_core.group
+    id: app-invoice
+    identifiers: { name: app-invoice }
+    attrs: { name: app-invoice, attributes: { provision: { app: invoice, label: Invoices, adapter: invoiceninja, role: member } } }
+  - model: authentik_core.group
+    id: app-invoice-admin
+    identifiers: { name: app-invoice-admin }
+    attrs: { name: app-invoice-admin, attributes: { provision: { app: invoice, label: Invoices, adapter: invoiceninja, role: admin } } }
+  - model: authentik_core.group
+    id: app-pm
+    identifiers: { name: app-pm }
+    attrs: { name: app-pm, attributes: { provision: { app: pm, label: Projects, adapter: plane, role: member } } }
+  - model: authentik_core.group
+    id: app-pm-admin
+    identifiers: { name: app-pm-admin }
+    attrs: { name: app-pm-admin, attributes: { provision: { app: pm, label: Projects, adapter: plane, role: admin } } }
+  - model: authentik_core.group
+    id: app-marketing
+    identifiers: { name: app-marketing }
+    attrs: { name: app-marketing, attributes: { provision: { app: marketing, label: Email marketing, adapter: mautic, role: member } } }
+  - model: authentik_core.group
+    id: app-marketing-admin
+    identifiers: { name: app-marketing-admin }
+    attrs: { name: app-marketing-admin, attributes: { provision: { app: marketing, label: Email marketing, adapter: mautic, role: admin } } }
+  - model: authentik_core.group
+    id: app-vault
+    identifiers: { name: app-vault }
+    attrs: { name: app-vault, attributes: { provision: { app: vault, label: Passwords, adapter: vaultwarden, role: member } } }
+  - model: authentik_core.group
+    id: app-vault-admin
+    identifiers: { name: app-vault-admin }
+    attrs: { name: app-vault-admin, attributes: { provision: { app: vault, label: Passwords, adapter: vaultwarden, role: admin } } }
+  # Notetaker: no adapter, it has no accounts to make. The
+  # group only decides who sees the tile and may send the notetaker.
+  - model: authentik_core.group
+    id: app-notetaker
+    identifiers: { name: app-notetaker }
+    attrs: { name: app-notetaker, attributes: { provision: { app: notetaker, label: Notetaker, role: member } } }
+  - model: authentik_core.group
+    id: app-notetaker-admin
+    identifiers: { name: app-notetaker-admin }
+    attrs: { name: app-notetaker-admin, attributes: { provision: { app: notetaker, label: Notetaker, role: admin } } }
+  # Phone: no adapter. Members get the phone panel when they have a line
+  # (PHONE_LINE_<n>); admins also see every call's scorecard and set the
+  # coaching playbook.
+  - model: authentik_core.group
+    id: app-phone
+    identifiers: { name: app-phone }
+    attrs: { name: app-phone, attributes: { provision: { app: phone, label: Phone, role: member, note: "Needs a phone line (ask the platform admin)" } } }
+  - model: authentik_core.group
+    id: app-phone-admin
+    identifiers: { name: app-phone-admin }
+    attrs: { name: app-phone-admin, attributes: { provision: { app: phone, label: Phone, role: admin } } }
+
+  # Status page: Kener makes the account at the person's
+  # first sign-in; the kener adapter keeps its role (admin: everything;
+  # member: incidents and maintenance) and on/off in step with these groups.
+  - model: authentik_core.group
+    id: app-status
+    identifiers: { name: app-status }
+    attrs: { name: app-status, attributes: { provision: { app: status, label: Status page, adapter: kener, role: member } } }
+  - model: authentik_core.group
+    id: app-status-admin
+    identifiers: { name: app-status-admin }
+    attrs: { name: app-status-admin, attributes: { provision: { app: status, label: Status page, adapter: kener, role: admin } } }
+  # Help desk: n8n makes the agent before their first sign-in
+  # (Libredesk lets in only agents it knows) with the role Agent or Admin,
+  # and switches them off when they're taken off.
+  - model: authentik_core.group
+    id: app-helpdesk
+    identifiers: { name: app-helpdesk }
+    attrs: { name: app-helpdesk, attributes: { provision: { app: helpdesk, label: Help desk, adapter: libredesk, role: member } } }
+  - model: authentik_core.group
+    id: app-helpdesk-admin
+    identifiers: { name: app-helpdesk-admin }
+    attrs: { name: app-helpdesk-admin, attributes: { provision: { app: helpdesk, label: Help desk, adapter: libredesk, role: admin } } }
+  # Social: no adapter. The groups decide who passes Social's sign-in gate
+  # and sees the tile; TryPost's own admins add people to its team. `note`
+  # is shown on the People page.
+  - model: authentik_core.group
+    id: app-social
+    identifiers: { name: app-social }
+    attrs: { name: app-social, attributes: { provision: { app: social, label: Social, adapter: social, role: member, note: "Lets them open Social and puts them in the ~social and Social approvals chat channels. A Social admin then invites their email in Social (Settings, Members), where their role and whether their posts need approval are set." } } }
+  - model: authentik_core.group
+    id: app-social-admin
+    identifiers: { name: app-social-admin }
+    attrs: { name: app-social-admin, attributes: { provision: { app: social, label: Social, adapter: social, role: admin, note: "Lets them open Social and puts them in the ~social and Social approvals chat channels. A Social admin then invites their email in Social (Settings, Members), where their role and whether their posts need approval are set." } } }
+  # Tables: n8n adds them to the workspace's space as creator (member) or
+  # owner (admin), and removes them from it when they're taken off.
+  - model: authentik_core.group
+    id: app-tables
+    identifiers: { name: app-tables }
+    attrs: { name: app-tables, attributes: { provision: { app: tables, label: Tables, adapter: teable, role: member } } }
+  - model: authentik_core.group
+    id: app-tables-admin
+    identifiers: { name: app-tables-admin }
+    attrs: { name: app-tables-admin, attributes: { provision: { app: tables, label: Tables, adapter: teable, role: admin } } }
+  # Links: no adapter. The groups decide who passes the Links app's sign-in
+  # gate and sees the tile.
+  - model: authentik_core.group
+    id: app-links
+    identifiers: { name: app-links }
+    attrs: { name: app-links, attributes: { provision: { app: links, label: Links, role: member } } }
+  - model: authentik_core.group
+    id: app-links-admin
+    identifiers: { name: app-links-admin }
+    attrs: { name: app-links-admin, attributes: { provision: { app: links, label: Links, role: admin } } }
+  # Claude assistant: no adapter, there are no accounts to
+  # make. Members may connect Claude to this workspace (stack/mcp/); what
+  # Claude can do there still follows their other app groups. The admin
+  # group grants nothing more.
+  - model: authentik_core.group
+    id: app-assistant
+    identifiers: { name: app-assistant }
+    attrs: { name: app-assistant, attributes: { provision: { app: assistant, label: Claude assistant, role: member } } }
+  - model: authentik_core.group
+    id: app-assistant-admin
+    identifiers: { name: app-assistant-admin }
+    attrs: { name: app-assistant-admin, attributes: { provision: { app: assistant, label: Claude assistant, role: admin } } }
+  # --- who may sign in to the SSO apps -------------------------------------
+  # With any binding on an application, Authentik lets in only users who
+  # match one (any). Members, admins of that app, and the workspace's admins.
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, documenso]], group: !KeyOf app-sign }
+    attrs: { order: 0 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, documenso]], group: !KeyOf app-sign-admin }
+    attrs: { order: 1 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, documenso]], group: !Find [authentik_core.group, [name, admins]] }
+    attrs: { order: 2 }
+
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, invoiceninja]], group: !KeyOf app-invoice }
+    attrs: { order: 0 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, invoiceninja]], group: !KeyOf app-invoice-admin }
+    attrs: { order: 1 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, invoiceninja]], group: !Find [authentik_core.group, [name, admins]] }
+    attrs: { order: 2 }
+
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, vaultwarden]], group: !KeyOf app-vault }
+    attrs: { order: 0 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, vaultwarden]], group: !KeyOf app-vault-admin }
+    attrs: { order: 1 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, vaultwarden]], group: !Find [authentik_core.group, [name, admins]] }
+    attrs: { order: 2 }
+
+  # Status page: Kener's OIDC client (stack-sso.yaml binds admins and
+  # authentik Admins already).
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, kener]], group: !KeyOf app-status }
+    attrs: { order: 2 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, kener]], group: !KeyOf app-status-admin }
+    attrs: { order: 3 }
+  # Help desk: Libredesk's OIDC client (stack-sso.yaml binds admins and
+  # authentik Admins already).
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, libredesk]], group: !KeyOf app-helpdesk }
+    attrs: { order: 2 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, libredesk]], group: !KeyOf app-helpdesk-admin }
+    attrs: { order: 3 }
+  # Tables: Teable's OIDC client (stack-sso.yaml binds admins and
+  # authentik Admins already).
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, tables]], group: !KeyOf app-tables }
+    attrs: { order: 2 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, tables]], group: !KeyOf app-tables-admin }
+    attrs: { order: 3 }
+  # Claude assistant: the MCP server's OAuth client (stack-sso.yaml binds
+  # admins and authentik Admins already).
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mcp]], group: !KeyOf app-assistant }
+    attrs: { order: 2 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mcp]], group: !KeyOf app-assistant-admin }
+    attrs: { order: 3 }
+  # Chat and Projects: the GitLab facade's providers (stack-sso.yaml).
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, chat]], group: !KeyOf app-chat }
+    attrs: { order: 0 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, chat]], group: !KeyOf app-chat-admin }
+    attrs: { order: 1 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, chat]], group: !Find [authentik_core.group, [name, admins]] }
+    attrs: { order: 2 }
+
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, projects]], group: !KeyOf app-pm }
+    attrs: { order: 0 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, projects]], group: !KeyOf app-pm-admin }
+    attrs: { order: 1 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, projects]], group: !Find [authentik_core.group, [name, admins]] }
+    attrs: { order: 2 }
+
+  # Email marketing: the SAML app and the staff-page gate.
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mautic]], group: !KeyOf app-marketing }
+    attrs: { order: 0 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mautic]], group: !KeyOf app-marketing-admin }
+    attrs: { order: 1 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mautic]], group: !Find [authentik_core.group, [name, admins]] }
+    attrs: { order: 2 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, oss-stack-marketing]], group: !KeyOf app-marketing }
+    attrs: { order: 0 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, oss-stack-marketing]], group: !KeyOf app-marketing-admin }
+    attrs: { order: 1 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, oss-stack-marketing]], group: !Find [authentik_core.group, [name, admins]] }
+    attrs: { order: 2 }
+
+  # Booking: the staff-page gate (public booking pages stay open).
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, oss-stack-booking]], group: !KeyOf app-booking }
+    attrs: { order: 0 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, oss-stack-booking]], group: !KeyOf app-booking-admin }
+    attrs: { order: 1 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, oss-stack-booking]], group: !Find [authentik_core.group, [name, admins]] }
+    attrs: { order: 2 }
+
+  # --- service accounts ----------------------------------------------------
+  # n8n reads users and groups, and records each app's sync status on the
+  # user (attributes.provisioning), which the People page shows. It also sets
+  # the sign-in pages' logo, favicon and brand stylesheet when an admin saves
+  # People > Branding (stack/n8n/provisioning/brand.js).
+  - model: authentik_rbac.role
+    id: role-provisioning
+    identifiers: { name: Provisioning (n8n) }
+    attrs:
+      name: Provisioning (n8n)
+      permissions:
+        - authentik_core.view_user
+        - authentik_core.change_user
+        - authentik_core.view_group
+        - authentik_brands.view_brand
+        - authentik_brands.change_brand
+  - model: authentik_core.user
+    id: svc-provisioning
+    identifiers: { username: svc-provisioning }
+    attrs:
+      username: svc-provisioning
+      name: Provisioning (n8n)
+      type: service_account  # nosemgrep: generic.secrets.security.detected-google-gcm-service-account.detected-google-gcm-service-account -- Authentik user type, not a Google key
+      path: services
+      roles: [!KeyOf role-provisioning]
+  # Skipped until PROVISION_AK_TOKEN is in .env (never an empty key).
+  - model: authentik_core.token
+    conditions: [!Env STACK_PROVISION_AK_TOKEN]
+    identifiers: { identifier: svc-provisioning-api }
+    attrs:
+      identifier: svc-provisioning-api
+      intent: api
+      user: !KeyOf svc-provisioning
+      expiring: false
+      key: !Env STACK_PROVISION_AK_TOKEN
+      description: n8n provisioning (stack/n8n). Rotate by changing PROVISION_AK_TOKEN in .env.
+
+  # The People page: what a workspace admin may do (the "Workspace admin" role
+  # in stack-core.yaml), used by the launcher's server side on their behalf.
+  # The CGI script narrows it further (only app-* and admins memberships,
+  # never akadmin, service accounts or superusers, never delete).
+  - model: authentik_rbac.role
+    id: role-people
+    identifiers: { name: People page (launcher) }
+    attrs:
+      name: People page (launcher)
+      permissions:
+        - authentik_core.view_user
+        - authentik_core.add_user
+        - authentik_core.change_user
+        - authentik_core.reset_user_password
+        - authentik_core.view_group
+        - authentik_core.add_user_to_group
+        - authentik_core.remove_user_from_group
+        # Sending the set-password email uses the recovery flow's email stage.
+        - authentik_stages_email.view_emailstage
+  # New people get no password; the People page sends them a link to set one
+  # (or shows it to copy). That needs a recovery flow on the brand, which also
+  # puts "Forgot password?" on the sign-in page. Authentik's own example
+  # flow (stack-recovery.yaml): email verification, then a new password.
+  - model: authentik_blueprints.metaapplyblueprint
+    attrs:
+      identifiers: { name: OSS stack - password recovery }
+      required: true
+  - model: authentik_brands.brand
+    identifiers: { domain: authentik-default }
+    attrs:
+      flow_recovery: !Find [authentik_flows.flow, [slug, default-recovery-flow]]
+  - model: authentik_core.user
+    id: svc-people
+    identifiers: { username: svc-people }
+    attrs:
+      username: svc-people
+      name: People page (launcher)
+      type: service_account  # nosemgrep: generic.secrets.security.detected-google-gcm-service-account.detected-google-gcm-service-account -- Authentik user type, not a Google key
+      path: services
+      roles: [!KeyOf role-people]
+  - model: authentik_core.token
+    conditions: [!Env STACK_PEOPLE_AK_TOKEN]
+    identifiers: { identifier: svc-people-api }
+    attrs:
+      identifier: svc-people-api
+      intent: api
+      user: !KeyOf svc-people
+      expiring: false
+      key: !Env STACK_PEOPLE_AK_TOKEN
+      description: Launcher People page (stack/launcher/people.cgi). Rotate by changing PEOPLE_AK_TOKEN in .env.
+
+  # --- tell n8n when people or app groups change ---------------------------
+  # Authentik's model events say only *what* changed (user 12, group app-chat),
+  # not how, so n8n re-reads Authentik and reconciles. An hourly sync in n8n
+  # catches anything missed (n8n down, changes made outside a web request).
+  - model: authentik_policies_expression.expressionpolicy
+    id: policy-provisioning-events
+    identifiers: { name: "OSS stack: people and app-group changes" }
+    attrs:
+      name: "OSS stack: people and app-group changes"
+      expression: |
+        event = request.context.get("event")
+        if event is None or event.action not in ("model_created", "model_updated", "model_deleted"):
+            return False
+        model = event.context.get("model") or {}
+        if model.get("app") != "authentik_core":
+            return False
+        actor = event.user or {}
+        # n8n writing sync status back onto a user: don't loop.
+        if actor.get("username") == "svc-provisioning":
+            return False
+        if model.get("model_name") == "user":
+            # A person changing their own account (sign-in time, settings) needs
+            # no sync now; the hourly sync covers e.g. a changed email.
+            return actor.get("pk") != model.get("pk")
+        if model.get("model_name") == "group":
+            return str(model.get("name", "")).startswith("app-")
+        return False
+
+  - model: authentik_events.notificationwebhookmapping
+    id: mapping-provisioning-body
+    identifiers: { name: "OSS stack: provisioning webhook body" }
+    attrs:
+      name: "OSS stack: provisioning webhook body"
+      expression: |
+        event = notification.event
+        model = event.context.get("model") or {}
+        return {
+            "action": event.action,
+            "model": model.get("model_name"),
+            "pk": model.get("pk"),
+            "name": model.get("name"),
+            "actor": (event.user or {}).get("username"),
+            "at": event.created.isoformat() if event.created else None,
+        }
+  - model: authentik_events.notificationwebhookmapping
+    id: mapping-provisioning-headers
+    identifiers: { name: "OSS stack: provisioning webhook secret" }
+    attrs:
+      name: "OSS stack: provisioning webhook secret"
+      # The secret is hex (gen-secrets.sh).
+      expression: !Format ["return {'X-Provision-Secret': '%s'}", !Env STACK_PROVISION_WEBHOOK_SECRET]
+  - model: authentik_events.notificationtransport
+    id: transport-provisioning
+    identifiers: { name: "OSS stack: n8n provisioning" }
+    attrs:
+      name: "OSS stack: n8n provisioning"
+      mode: webhook
+      # Straight to n8n on the workspace's Docker network (no TLS, no Caddy).
+      webhook_url: http://n8n:5678/webhook/authentik-sync
+      webhook_mapping_body: !KeyOf mapping-provisioning-body
+      webhook_mapping_headers: !KeyOf mapping-provisioning-headers
+      send_once: true
+  # A rule only fires for its recipients, so it needs a group with someone in
+  # it: only the n8n service account (send_once: one call per change).
+  - model: authentik_core.group
+    id: group-provisioning-notify
+    identifiers: { name: provisioning-notify }
+    attrs:
+      name: provisioning-notify
+      users: [!KeyOf svc-provisioning]
+  - model: authentik_events.notificationrule
+    id: rule-provisioning
+    identifiers: { name: "OSS stack: sync people to apps" }
+    attrs:
+      name: "OSS stack: sync people to apps"
+      severity: notice
+      transports: [!KeyOf transport-provisioning]
+      destination_group: !KeyOf group-provisioning-notify
+      destination_event_user: false
+  - model: authentik_policies.policybinding
+    identifiers: { target: !KeyOf rule-provisioning, policy: !KeyOf policy-provisioning-events }
+    attrs: { order: 0 }

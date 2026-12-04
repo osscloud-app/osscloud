@@ -1,0 +1,37 @@
+/* Booking (Cal.com v6.2): its brand colour, text on it and hover, and the
+   font. Cal.com writes each person's own brand colour onto <html> inline
+   when the page loads, hence !important. It switches with .dark on <html>. */
+:root {
+  --cal-brand: var(--oss-light-primary) !important;
+  --cal-brand-emphasis: var(--oss-light-primary-hover) !important;
+  --cal-brand-text: var(--oss-light-on-primary) !important;
+  --font-inter: var(--oss-font) !important;
+  --font-cal: var(--oss-font) !important;
+}
+:root.dark {
+  --cal-brand: var(--oss-dark-primary) !important;
+  --cal-brand-emphasis: var(--oss-dark-primary-hover) !important;
+  --cal-brand-text: var(--oss-dark-on-primary) !important;
+}
+/* Body text is set on <body> by name, not through a variable. */
+body { font-family: var(--oss-font) !important; }
+/* Corners: its Tailwind radius scale, and the fixed sizes some components
+   use (rounded-[10px] on buttons and cards). Its utilities are in a
+   cascade layer, so these plain rules win. Fully round shapes keep theirs. */
+:root {
+  --radius-sm: var(--oss-radius-sm) !important;
+  --radius: var(--oss-radius) !important;
+  --radius-md: var(--oss-radius) !important;
+  --border-radius: var(--oss-radius) !important;
+  --radius-lg: var(--oss-radius-lg) !important;
+  --radius-xl: var(--oss-radius-lg) !important;
+  --radius-2xl: var(--oss-radius-xl) !important;
+  --radius-3xl: var(--oss-radius-xl) !important;
+}
+[class*="rounded-["]:not([class*="rounded-full"]) { border-radius: var(--oss-radius); }
+/* The public booking pages size some classes their own way, so the
+   classes too. */
+.rounded-sm { border-radius: var(--oss-radius-sm); }
+.rounded, .rounded-md { border-radius: var(--oss-radius); }
+.rounded-lg, .rounded-xl { border-radius: var(--oss-radius-lg); }
+.rounded-2xl, .rounded-3xl { border-radius: var(--oss-radius-xl); }

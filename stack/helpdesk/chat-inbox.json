@@ -1,0 +1,231 @@
+{
+ "campaigns": [],
+ "campaign_cooldown": "24h",
+ "help": {
+  "help_center_id": 0,
+  "visitors": {
+   "tab": true
+  },
+  "users": {
+   "tab": true
+  },
+  "featured_ids": []
+ },
+ "brand_name": "",
+ "website_url": "",
+ "theme": "light",
+ "show_powered_by": false,
+ "language": "en-US",
+ "fallback_language": "en-US",
+ "users": {
+  "allow_start_conversation": true,
+  "prevent_multiple_conversations": false,
+  "prevent_reply_to_closed_conversation": false,
+  "start_conversation_button_text": "Start conversation",
+  "quick_replies": [],
+  "direct_to_conversation": false
+ },
+ "branding": {
+  "light": {
+   "colors": {
+    "primary": "#2563eb"
+   },
+   "logo_url": "",
+   "launcher": {
+    "logo_url": "",
+    "color": "#000000"
+   },
+   "home_screen": {
+    "header_text_color": "black",
+    "background": {
+     "type": "solid",
+     "color": "#ffffff",
+     "gradient_start": "#2563eb",
+     "gradient_end": "#1e40af",
+     "image_url": ""
+    },
+    "fade_background": false
+   }
+  },
+  "dark": {
+   "colors": {
+    "primary": "#2563eb"
+   },
+   "logo_url": "",
+   "launcher": {
+    "logo_url": "",
+    "color": "#000000"
+   },
+   "home_screen": {
+    "header_text_color": "white",
+    "background": {
+     "type": "solid",
+     "color": "#1a1a1e",
+     "gradient_start": "#2563eb",
+     "gradient_end": "#1e40af",
+     "image_url": ""
+    },
+    "fade_background": false
+   }
+  }
+ },
+ "features": {
+  "emoji": true,
+  "file_upload": true,
+  "transcript": true
+ },
+ "launcher": {
+  "spacing": {
+   "side": 20,
+   "bottom": 20
+  },
+  "position": "right",
+  "icon_scale": 100
+ },
+ "visitors": {
+  "allow_start_conversation": true,
+  "prevent_multiple_conversations": false,
+  "prevent_reply_to_closed_conversation": false,
+  "start_conversation_button_text": "Start conversation",
+  "quick_replies": [],
+  "direct_to_conversation": false
+ },
+ "notice_banner": {
+  "text": "Our response times are slower than usual. We regret the inconvenience caused.",
+  "enabled": false
+ },
+ "home_apps": [],
+ "trusted_domains": [],
+ "blocked_ips": [],
+ "direct_to_conversation": false,
+ "greeting_message": "Hello {{.FirstName | there}}",
+ "chat_introduction": "Ask us anything, or share your feedback.",
+ "introduction_message": "How can we help?",
+ "continuity": {
+  "offline_threshold": "10m",
+  "max_messages_per_email": 10,
+  "min_email_interval": "15m"
+ },
+ "show_office_hours_in_chat": false,
+ "show_office_hours_after_assignment": false,
+ "chat_reply_expectation_message": "We'll reply here, or by email if you've left.",
+ "session_duration": "10h",
+ "prechat_form": {
+  "enabled": true,
+  "handoff_only": false,
+  "title": "",
+  "fields": [
+   {
+    "key": "name",
+    "type": "text",
+    "label": "Full name",
+    "placeholder": "Enter your name",
+    "required": true,
+    "enabled": true,
+    "order": 1,
+    "is_default": true,
+    "custom_attribute_id": 0
+   },
+   {
+    "key": "email",
+    "type": "email",
+    "label": "Email address",
+    "placeholder": "your@email.com",
+    "required": true,
+    "enabled": true,
+    "order": 2,
+    "is_default": true,
+    "custom_attribute_id": 0
+   },
+   {
+    "key": "phone",
+    "type": "phone",
+    "label": "Phone number",
+    "placeholder": "",
+    "required": false,
+    "enabled": false,
+    "order": 3,
+    "is_default": true,
+    "custom_attribute_id": 0
+   }
+  ],
+  "visitors": {
+   "enabled": true,
+   "title": "",
+   "fields": [
+    {
+     "key": "name",
+     "type": "text",
+     "label": "Full name",
+     "placeholder": "Enter your name",
+     "required": true,
+     "enabled": true,
+     "order": 1,
+     "is_default": true,
+     "custom_attribute_id": 0
+    },
+    {
+     "key": "email",
+     "type": "email",
+     "label": "Email address",
+     "placeholder": "your@email.com",
+     "required": true,
+     "enabled": true,
+     "order": 2,
+     "is_default": true,
+     "custom_attribute_id": 0
+    },
+    {
+     "key": "phone",
+     "type": "phone",
+     "label": "Phone number",
+     "placeholder": "",
+     "required": false,
+     "enabled": false,
+     "order": 3,
+     "is_default": true,
+     "custom_attribute_id": 0
+    }
+   ]
+  },
+  "users": {
+   "enabled": true,
+   "title": "",
+   "fields": [
+    {
+     "key": "name",
+     "type": "text",
+     "label": "Full name",
+     "placeholder": "Enter your name",
+     "required": true,
+     "enabled": true,
+     "order": 1,
+     "is_default": true,
+     "custom_attribute_id": 0
+    },
+    {
+     "key": "email",
+     "type": "email",
+     "label": "Email address",
+     "placeholder": "your@email.com",
+     "required": true,
+     "enabled": true,
+     "order": 2,
+     "is_default": true,
+     "custom_attribute_id": 0
+    },
+    {
+     "key": "phone",
+     "type": "phone",
+     "label": "Phone number",
+     "placeholder": "",
+     "required": false,
+     "enabled": false,
+     "order": 3,
+     "is_default": true,
+     "custom_attribute_id": 0
+    }
+   ]
+  }
+ }
+}

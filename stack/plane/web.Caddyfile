@@ -1,0 +1,32 @@
+# Plane's frontend server (plane-web), replacing the image's own
+# /etc/caddy/Caddyfile (makeplane/plane-frontend v1.5.0). The only change is
+# that the per-client rate limit on static files is gone: Plane 1.5 splits
+# the app into ~1,200 JavaScript chunks, and one cold page load asks for
+# ~365 of them, over the image's 300 a minute, so first visits got 429s.
+# The workspace Caddy's sign-in gate is in front of this.
+# Compare with the image's file when PLANE_VERSION changes.
+{
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+:3000 {
+	root * /usr/share/caddy/html
+
+	# Security headers (HSTS is set at the TLS terminator)
+	header {
+		X-Frame-Options "DENY"
+		X-Content-Type-Options "nosniff"
+		X-XSS-Protection "1; mode=block"
+	}
+
+	# SPA fallback
+	try_files {path} /index.html
+	file_server
+
+	log {
+		output stdout
+		format console
+	}
+}

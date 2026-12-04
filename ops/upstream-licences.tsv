@@ -1,0 +1,35 @@
+# Each upstream's licence as last reviewed (scripts/check-advisories.py
+# --update-licences writes it). The nightly job reports any difference.
+# Tab-separated: name, repository, SPDX id (NOASSERTION: GitHub couldn't
+# tell, usually a custom or dual licence), fingerprint of the licence
+# text, date recorded.
+caddy	caddyserver/caddy	Apache-2.0	1131a510c23a	2026-11-21
+caddy-dns-cloudflare	caddy-dns/cloudflare	Apache-2.0	1131a510c23a	2026-11-21
+authentik	goauthentik/authentik	NOASSERTION	da0c23162d4e	2026-11-21
+twenty	twentyhq/twenty	NOASSERTION	dffe2e8c94dd	2026-11-21
+mattermost	mattermost/mattermost	NOASSERTION	02ebdddd42c5	2026-11-21
+cal.diy	calcom/cal.diy	MIT	24607abc1528	2026-11-21
+n8n	n8n-io/n8n	NOASSERTION	45454adbdd50	2026-11-21
+documenso	documenso/documenso	AGPL-3.0	8ebab33676f8	2026-11-21
+invoiceninja	invoiceninja/invoiceninja	NOASSERTION	9dc0f8cc091d	2026-11-21
+plane	makeplane/plane	AGPL-3.0	8ebab33676f8	2026-11-21
+mautic	mautic/mautic	NOASSERTION	e71e5d46df0d	2026-11-21
+vaultwarden	dani-garcia/vaultwarden	AGPL-3.0	8ebab33676f8	2026-11-21
+kener	rajnandan1/kener	MIT	91982d8fd540	2026-11-21
+libredesk	abhinavxd/libredesk	AGPL-3.0	8ebab33676f8	2026-11-21
+teable	teableio/teable	NOASSERTION	62df963e765c	2026-11-28
+shlink	shlinkio/shlink	MIT	d79836e8d7aa	2026-11-30
+shlink-web-client	shlinkio/shlink-web-client	MIT	190407af6f71	2026-11-30
+silo	pgsty/silo	AGPL-3.0	8ebab33676f8	2026-11-21
+attendee	attendee-labs/attendee	NOASSERTION	91eafa4b9cda	2026-11-21
+whisper.cpp	ggml-org/whisper.cpp	MIT	f0b0e3da650d	2026-11-21
+versitygw	versity/versitygw	Apache-2.0	1131a510c23a	2026-11-21
+postgres	postgres/postgres	NOASSERTION	5e006666f0f9	2026-11-21
+mysql	mysql/mysql-server	NOASSERTION	93e68a133cc5	2026-11-21
+valkey	valkey-io/valkey	BSD-3-Clause	18cdb10cd271	2026-11-21
+rabbitmq	rabbitmq/rabbitmq-server	NOASSERTION	c92b651fbf2d	2026-11-21
+node	nodejs/node	NOASSERTION	0888044e5600	2026-11-21
+nginx	nginx/nginx	BSD-2-Clause	265f4594785f	2026-11-21
+alpine	alpinelinux/aports	none		2026-11-21
+asterisk	asterisk/asterisk	NOASSERTION	baf19e8cd0a6	2026-11-30
+jssip	versatica/JsSIP	NOASSERTION	8b041d65acf5	2026-11-30

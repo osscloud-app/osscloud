@@ -1,0 +1,285 @@
+{
+ "id": "appearance-apply",
+ "name": "Appearance · apply",
+ "active": false,
+ "nodes": [
+  {
+   "id": "hook",
+   "name": "Chosen",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "appearance-apply",
+    "authentication": "headerAuth",
+    "responseMode": "lastNode",
+    "responseData": "firstEntryJson",
+    "options": {}
+   },
+   "webhookId": "9d3f6a2e-1c84-4b7a-b5e0-3a6f8c2d71e4",
+   "credentials": {
+    "httpHeaderAuth": {
+     "id": "prov-webhook-secret",
+     "name": "Provisioning webhook secret"
+    }
+   }
+  },
+  {
+   "id": "prepare",
+   "name": "Prepare",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    240,
+    0
+   ],
+   "parameters": {
+    "jsCode": "// Code: stack/n8n/provisioning/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('sync.js').readSettings(fs);\n// The person and their choice, checked again, and SQL for the database\n// apps: stack/n8n/provisioning/appearance.js\nreturn [{ json: load('appearance.js').prepare($input.first().json.body, settings) }];\n"
+   }
+  },
+  {
+   "id": "apis",
+   "name": "Apps with an API",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    480,
+    0
+   ],
+   "parameters": {
+    "jsCode": "// Code: stack/n8n/provisioning/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('sync.js').readSettings(fs);\n// Sign-in and account pages, Chat, Invoices, Email marketing:\n// stack/n8n/provisioning/appearance.js\nconst request = (options) => this.helpers.httpRequest(options);\nconst results = await load('appearance.js').applyApis($('Prepare').first().json, settings, request);\nreturn [{ json: { results } }];\n"
+   }
+  },
+  {
+   "id": "crm-schemas",
+   "name": "CRM workspaces",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    720,
+    0
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $('Prepare').first().json.sql.twentySchemas.sql }}",
+    "options": {
+     "queryReplacement": "={{ $('Prepare').first().json.sql.twentySchemas.params }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "prov-db-twenty",
+     "name": "CRM database (provisioning)"
+    }
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "id": "crm-sql",
+   "name": "CRM SQL",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    960,
+    0
+   ],
+   "parameters": {
+    "jsCode": "// Code: stack/n8n/provisioning/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('sync.js').readSettings(fs);\n// One UPDATE across the CRM's workspace schemas listed by the step before:\n// stack/n8n/provisioning/appearance.js crmSql\nconst ran = $('CRM workspaces').isExecuted;\nconst rows = ran ? $('CRM workspaces').all().map((i) => i.json) : [];\nconst A = load('appearance.js');\nconst failed = rows.find((r) => r && r.error);\nconst crm = failed ? { sql: \"SELECT 'skipped' AS status\", params: [], error: A.dbError(failed) } : A.crmSql($('Prepare').first().json, rows);\nreturn [{ json: crm }];\n"
+   }
+  },
+  {
+   "id": "twenty",
+   "name": "CRM",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    1200,
+    0
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $('CRM SQL').first().json.sql }}",
+    "options": {
+     "queryReplacement": "={{ $('CRM SQL').first().json.params }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "prov-db-twenty",
+     "name": "CRM database (provisioning)"
+    }
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "id": "calcom",
+   "name": "Booking",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    1440,
+    0
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $('Prepare').first().json.sql.calcom.sql }}",
+    "options": {
+     "queryReplacement": "={{ $('Prepare').first().json.sql.calcom.params }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "prov-db-calcom",
+     "name": "Booking database (provisioning)"
+    }
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "id": "plane",
+   "name": "Projects",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    1680,
+    0
+   ],
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $('Prepare').first().json.sql.plane.sql }}",
+    "options": {
+     "queryReplacement": "={{ $('Prepare').first().json.sql.plane.params }}"
+    }
+   },
+   "credentials": {
+    "postgres": {
+     "id": "prov-db-plane",
+     "name": "Projects database (provisioning)"
+    }
+   },
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "id": "report",
+   "name": "Report",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1920,
+    0
+   ],
+   "parameters": {
+    "jsCode": "// Code: stack/n8n/provisioning/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('sync.js').readSettings(fs);\n// One status per app, kept by the launcher: stack/n8n/provisioning/appearance.js\nconst db = {};\nfor (const [app, node] of [['twenty', 'CRM'], ['calcom', 'Booking'], ['plane', 'Projects']]) {\n  const ran = $(node).isExecuted;\n  const rows = ran ? $(node).all().map((i) => i.json) : [];\n  db[app] = { ran, rows, error: load('appearance.js').dbError(rows.find((r) => r && r.error)) };\n}\nconst crm = $('CRM SQL').first().json;\nif (crm.error) db.twenty.error = crm.error;\nreturn [{ json: load('appearance.js').report($('Prepare').first().json, $('Apps with an API').first().json.results, db, crm) }];\n"
+   }
+  }
+ ],
+ "connections": {
+  "Chosen": {
+   "main": [
+    [
+     {
+      "node": "Prepare",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Prepare": {
+   "main": [
+    [
+     {
+      "node": "Apps with an API",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Apps with an API": {
+   "main": [
+    [
+     {
+      "node": "CRM workspaces",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "CRM workspaces": {
+   "main": [
+    [
+     {
+      "node": "CRM SQL",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "CRM SQL": {
+   "main": [
+    [
+     {
+      "node": "CRM",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "CRM": {
+   "main": [
+    [
+     {
+      "node": "Booking",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Booking": {
+   "main": [
+    [
+     {
+      "node": "Projects",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Projects": {
+   "main": [
+    [
+     {
+      "node": "Report",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "saveManualExecutions": true,
+  "callerPolicy": "workflowsFromSameOwner"
+ },
+ "pinData": {},
+ "description": "A person's Appearance (Auto, Light or Dark, chosen in the launcher's person menu) in the apps that keep a theme on their server: sign-in and account pages, Chat, Invoices, Email marketing, CRM, Booking, Projects. Called by the launcher; answers with one status per app. Code: stack/n8n/provisioning/appearance.js."
+}

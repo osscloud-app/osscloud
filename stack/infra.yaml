@@ -1,0 +1,267 @@
+# Shared infrastructure: the only service with published ports is Caddy.
+
+x-defaults: &defaults
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  caddy:
+    <<: *defaults
+    image: caddy:${CADDY_VERSION}
+    mem_limit: 128m
+    # No published ports: the front door (edge/) owns 80/443 and TLS, and
+    # reaches this Caddy over the workspace network as <WORKSPACE_ID>-caddy.
+    environment:
+      DOMAIN: ${DOMAIN}
+      ADMIN_ALLOW_CIDRS: ${ADMIN_ALLOW_CIDRS}
+      AUTH_HOST: ${AUTH_HOST}
+      APPS_HOST: ${APPS_HOST}
+      CRM_HOST: ${CRM_HOST}
+      CHAT_HOST: ${CHAT_HOST}
+      BOOK_HOST: ${BOOK_HOST}
+      FLOWS_HOST: ${FLOWS_HOST}
+      SIGN_HOST: ${SIGN_HOST}
+      INVOICE_HOST: ${INVOICE_HOST}
+      PM_HOST: ${PM_HOST}
+      MKT_HOST: ${MKT_HOST}
+      VAULT_HOST: ${VAULT_HOST}
+      # Defaults when unset; an empty one would make its Caddy site catch
+      # every host.
+      STATUS_HOST: ${STATUS_HOST:-status.${DOMAIN}}
+      HELPDESK_HOST: ${HELPDESK_HOST:-support.${DOMAIN}}
+      MCP_HOST: ${MCP_HOST:-mcp.${DOMAIN}}
+      SOCIAL_HOST: ${SOCIAL_HOST:-social.${DOMAIN}}
+      TABLES_HOST: ${TABLES_HOST:-tables.${DOMAIN}}
+      ROOMS_HOST: ${ROOMS_HOST:-rooms.${DOMAIN}}
+      ROOMS_API_KEY: ${ROOMS_API_KEY:-}
+      LINKS_HOST: ${LINKS_HOST:-links.${DOMAIN}}
+      LINKS_SHORT_HOST: ${LINKS_SHORT_HOST:-l.${DOMAIN}}
+      LINKS_API_KEY: ${LINKS_API_KEY:-}
+      SOCIAL_SSO_KEY: ${SOCIAL_SSO_KEY:-}
+      LAUNCHER_API_KEY: ${LAUNCHER_API_KEY}
+      SSO_BRIDGE_KEY: ${SSO_BRIDGE_KEY:-}
+      # Exposed read-only to the launcher via /config.json (Caddy template).
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES}
+      COMPANY_ID: ${COMPANY_ID:-}
+      COMPANY_NAME: ${COMPANY_NAME:-}
+      COMPANY_SHORT: ${COMPANY_SHORT:-}
+      TWENTY_MULTIWORKSPACE: ${TWENTY_MULTIWORKSPACE:-false}
+      # The one app (app.example.com) that shows this workspace's launcher
+      # in a frame next to the user's other workspaces.
+      SHELL_HOST: ${SHELL_HOST:-hub.example.com}
+      # Websites allowed to embed public booking pages.
+      BOOK_EMBED_ORIGINS: ${BOOK_EMBED_ORIGINS:-}
+      # ...and the help desk's chat widget.
+      HELPDESK_EMBED_ORIGINS: ${HELPDESK_EMBED_ORIGINS:-}
+      HELPDESK_APP_EMBED_ORIGINS: ${HELPDESK_APP_EMBED_ORIGINS:-}
+      # ...and Email marketing's forms, focus items and dynamic web content.
+      MKT_EMBED_ORIGINS: ${MKT_EMBED_ORIGINS:-}
+      # ...and Tables' shared views and forms.
+      TABLES_EMBED_ORIGINS: ${TABLES_EMBED_ORIGINS:-}
+      # Notetaker: the platform's shared meeting recorder and
+      # this workspace's key for it (scripts/notetaker-sync.sh writes both).
+      WORKSPACE_ID: ${WORKSPACE_ID:-}
+      NOTETAKER_HOST: ${NOTETAKER_HOST:-}
+      NOTETAKER_KEY: ${NOTETAKER_KEY:-}
+      # "yes" when this workspace has phone lines (scripts/phone-sync.sh).
+      PHONE_ON: ${PHONE_CARRIER_SERVER:+yes}
+      # A Twenty API key (Twenty → Settings → APIs), only for the notetaker's
+      # route to the CRM: contact search and meeting notes.
+      TWENTY_API_KEY: ${TWENTY_API_KEY:-}
+    volumes:
+      # The directory, not the file, so replaced files are picked up.
+      - ./caddy:/etc/caddy:ro
+      - ./launcher:/srv/launcher:ro
+      - launcher_data:/srv/launcher-data:ro
+      # Each app's brand mapping sheet, served at /.oss-brand/app.css.
+      - ./stack/brand/apps:/srv/brand-apps:ro
+      # look.js, the person's Appearance in each app.
+      - ./stack/brand/look:/srv/brand-look:ro
+      # Chat's emoji sheet as WebP (stack/mattermost.yaml, chat-emoji).
+      - chat_emoji:/srv/chat-emoji:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      default:
+        # How the front door finds this workspace's Caddy. (Apps reach
+        # https://<auth host> through the front door, which joins this
+        # network under that name; see edge/.)
+        aliases: ["${WORKSPACE_ID}-caddy"]
+      tables: {}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Photo of the day for the launcher: refreshes a month's worth of Unsplash
+  # photos per theme into launcher_data, which Caddy serves as /photos.json. No key, no
+  # photos (the home page then shows a plain backdrop). See the script.
+  launcher-photos:
+    <<: *defaults
+    image: alpine:${ALPINE_VERSION}
+    mem_limit: 64m
+    environment:
+      TZ: ${TIME_ZONE:-UTC}
+      UNSPLASH_ACCESS_KEY: ${UNSPLASH_ACCESS_KEY:-}
+      UNSPLASH_THEMES: ${UNSPLASH_THEMES:-}
+      UNSPLASH_APP_NAME: ${UNSPLASH_APP_NAME:-company_launcher}
+      UNSPLASH_SEARCHES_PER_HOUR: ${UNSPLASH_SEARCHES_PER_HOUR:-20}
+      # Shared with Caddy: the CGI scripts only answer requests carrying it.
+      LAUNCHER_API_KEY: ${LAUNCHER_API_KEY}
+      # People page (people.cgi): Authentik as svc-people.
+      PEOPLE_AK_TOKEN: ${PEOPLE_AK_TOKEN:-}
+      AUTH_HOST: ${AUTH_HOST}
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES}
+      # "yes" when this workspace has the notetaker (People then lists it).
+      NOTETAKER_ON: ${NOTETAKER_KEY:+yes}
+      # "yes" when it has phone lines too (People then lists the Phone).
+      PHONE_ON: ${PHONE_CARRIER_SERVER:+yes}
+      # "yes" when outgoing mail is set up (the set-password email can be sent).
+      MAIL_ENABLED: ${SMTP_PASSWORD:+yes}
+      # Branding: after a save, ask n8n to put the brand into
+      # each app's own settings (stack/n8n/workflows/brand-apply.json).
+      APPS_HOST: ${APPS_HOST}
+      PROVISION_WEBHOOK_SECRET: ${PROVISION_WEBHOOK_SECRET:-}
+      # Appearance: its cookie goes on the workspace's domain.
+      DOMAIN: ${DOMAIN}
+      # Meetings (meetings.cgi): the assistant's bookings webhook secret.
+      MCP_N8N_SECRET: ${MCP_N8N_SECRET:-}
+      # Celebrations (celebrate.cgi): the chat bot and channel it posts to.
+      CELEBRATE_CHAT_TOKEN: ${CELEBRATE_CHAT_TOKEN:-}
+      CELEBRATE_CHAT_CHANNEL_ID: ${CELEBRATE_CHAT_CHANNEL_ID:-}
+    # busybox httpd answers /photos/custom (own themes), /announcements,
+    # /people, /branding, /appearance, /rail, /meetings, /calendars and /celebrate, and apps'
+    # /.oss-brand/appearance (appearance-app), from the CGI scripts in
+    # stack/launcher/;
+    # the loop refreshes the built-in themes.
+    entrypoint: ["/bin/sh", "-c", "apk add --no-cache -q curl jq tzdata busybox-extras && httpd -p 8080 -h /www && exec /bin/sh /refresh-photos.sh"]
+    volumes:
+      - ./stack/launcher/refresh-photos.sh:/refresh-photos.sh:ro
+      - ./stack/launcher/custom-photos.cgi:/www/cgi-bin/custom:ro
+      - ./stack/launcher/announcements.cgi:/www/cgi-bin/announcements:ro
+      - ./stack/launcher/people.cgi:/www/cgi-bin/people:ro
+      - ./stack/launcher/branding.cgi:/www/cgi-bin/branding:ro
+      - ./stack/launcher/appearance.cgi:/www/cgi-bin/appearance:ro
+      - ./stack/launcher/appearance-app.cgi:/www/cgi-bin/appearance-app:ro
+      - ./stack/launcher/rail.cgi:/www/cgi-bin/rail:ro
+      - ./stack/launcher/start.cgi:/www/cgi-bin/start:ro
+      - ./stack/launcher/meetings.cgi:/www/cgi-bin/meetings:ro
+      - ./stack/launcher/calendars.cgi:/www/cgi-bin/calendars:ro
+      - ./stack/launcher/celebrate.cgi:/www/cgi-bin/celebrate:ro
+      - launcher_data:/data
+
+  postgres:
+    <<: *defaults
+    image: postgres:${POSTGRES_VERSION}
+    mem_limit: 1g
+    shm_size: 256mb
+    command: ["postgres", "-c", "max_connections=400", "-c", "shared_buffers=256MB"]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      # Read by initdb/postgres.sh to create one role + database per app.
+      AUTHENTIK_DB_PASSWORD: ${AUTHENTIK_DB_PASSWORD}
+      TWENTY_DB_PASSWORD: ${TWENTY_DB_PASSWORD}
+      MATTERMOST_DB_PASSWORD: ${MATTERMOST_DB_PASSWORD}
+      CALCOM_DB_PASSWORD: ${CALCOM_DB_PASSWORD}
+      N8N_DB_PASSWORD: ${N8N_DB_PASSWORD}
+      DOCUMENSO_DB_PASSWORD: ${DOCUMENSO_DB_PASSWORD}
+      PLANE_DB_PASSWORD: ${PLANE_DB_PASSWORD}
+      VAULTWARDEN_DB_PASSWORD: ${VAULTWARDEN_DB_PASSWORD}
+      KENER_DB_PASSWORD: ${KENER_DB_PASSWORD:-}
+      HELPDESK_DB_PASSWORD: ${HELPDESK_DB_PASSWORD:-}
+      SOCIAL_DB_PASSWORD: ${SOCIAL_DB_PASSWORD:-}
+      TABLES_DB_PASSWORD: ${TABLES_DB_PASSWORD:-}
+      LINKS_DB_PASSWORD: ${LINKS_DB_PASSWORD:-}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./stack/initdb/postgres.sh:/docker-entrypoint-initdb.d/10-apps.sh:ro
+    networks: [default, tables]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  mysql:
+    <<: *defaults
+    image: mysql:${MYSQL_VERSION}
+    profiles: [invoice, marketing]
+    mem_limit: 768m
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      INVOICENINJA_DB_PASSWORD: ${INVOICENINJA_DB_PASSWORD}
+      MAUTIC_DB_PASSWORD: ${MAUTIC_DB_PASSWORD}
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./stack/initdb/mysql.sh:/docker-entrypoint-initdb.d/10-apps.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  valkey:
+    <<: *defaults
+    image: valkey/valkey:${VALKEY_VERSION}
+    mem_limit: 256m
+    # noeviction is required by Twenty (BullMQ queues). DB index per app:
+    # 0 Twenty, 1 Plane, 2-3 Invoice Ninja.
+    command: ["valkey-server", "--requirepass", "${VALKEY_PASSWORD}", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
+    volumes:
+      - valkey_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli -a \"${VALKEY_PASSWORD}\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # S3-compatible object storage: pgsty/silo, the MinIO fork that Plane's own
+  # deployment ships.
+  s3:
+    <<: *defaults
+    image: pgsty/silo:${SILO_VERSION}
+    profiles: [pm]
+    mem_limit: 256m
+    command: ["server", "/data", "--console-address", ":9090"]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
+    volumes:
+      - s3_data:/data
+    networks:
+      default: {}
+      plane:
+        aliases: [plane-minio]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+networks:
+  # The workspace's private network. IPv4 only: the apps' trusted-proxy
+  # settings assume IPv4 private ranges. Visitors' IPv6 is handled
+  # by the front door's own network (edge/compose.yaml).
+  default: {}
+  # Plane's bundled proxy expects bare hostnames (web, api, space, admin,
+  # live, plane-minio). They live on their own network.
+  plane: {}
+  # Tables: Teable and its Redis. No internet on this network.
+  tables: { internal: true }
+
+volumes:
+  caddy_data:
+  chat_emoji:
+  launcher_data:
+  caddy_config:
+  postgres_data:
+  mysql_data:
+  valkey_data:
+  s3_data:

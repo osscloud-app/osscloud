@@ -1,0 +1,122 @@
+# mcp: the workspace's MCP server (assistant profile). Claude
+# connects to https://<MCP_HOST>/mcp as a custom connector; people sign in
+# through Authentik and get tools for the apps People gives them.
+# One process, no npm dependencies, on the stock Node image. Set up with
+# scripts/setup-mcp.sh.
+
+services:
+  mcp:
+    image: node:${NODE_VERSION}
+    profiles: [assistant]
+    restart: unless-stopped
+    mem_limit: 192m
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    user: "1000:1000"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    command: ["node", "/app/server.mjs"]
+    environment:
+      MCP_HOST: ${MCP_HOST:-mcp.${DOMAIN}}
+      AUTH_HOST: ${AUTH_HOST}
+      COMPANY_NAME: ${COMPANY_NAME:-}
+      AUTHENTIK_URL: http://authentik-server:9000
+      MCP_CLIENT_ID: mcp
+      MCP_AS_SHIM: ${MCP_AS_SHIM:-}
+      MCP_ALLOWED_ORIGINS: ${MCP_ALLOWED_ORIGINS:-}
+      MCP_CALLS_PER_MINUTE: ${MCP_CALLS_PER_MINUTE:-60}
+      # Public names the apps expect in the Host header (and for links).
+      CRM_HOST: ${CRM_HOST}
+      HELPDESK_HOST: ${HELPDESK_HOST:-support.${DOMAIN}}
+      INVOICE_HOST: ${INVOICE_HOST}
+      SIGN_HOST: ${SIGN_HOST}
+      PM_HOST: ${PM_HOST}
+      CHAT_HOST: ${CHAT_HOST}
+      MKT_HOST: ${MKT_HOST}
+      STATUS_HOST: ${STATUS_HOST:-status.${DOMAIN}}
+      BOOK_HOST: ${BOOK_HOST}
+      FLOWS_HOST: ${FLOWS_HOST}
+      SOCIAL_HOST: ${SOCIAL_HOST:-social.${DOMAIN}}
+      TABLES_HOST: ${TABLES_HOST:-tables.${DOMAIN}}
+      # Social tools need the social profile.
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES}
+      # Each app's credential. An empty one hides that app's tools.
+      TWENTY_API_KEY: ${TWENTY_API_KEY:-}
+      BOOKING_OWNER_API_SECRET: ${BOOKING_OWNER_API_SECRET:-}
+      HELPDESK_API_TOKEN: ${HELPDESK_API_TOKEN:-}
+      INVOICENINJA_ADMIN_EMAIL: ${INVOICENINJA_ADMIN_EMAIL:-}
+      INVOICENINJA_ADMIN_PASSWORD: ${INVOICENINJA_ADMIN_PASSWORD:-}
+      DOCUMENSO_API_TOKEN: ${DOCUMENSO_API_TOKEN:-}
+      PLANE_TOKEN: ${PLANE_TOKEN:-}
+      PLANE_WORKSPACE: ${PLANE_WORKSPACE:-}
+      TABLES_API_KEY: ${TABLES_API_KEY:-}
+      TABLES_SPACE_ID: ${TABLES_SPACE_ID:-}
+      MCP_CHAT_ADMIN_TOKEN: ${MCP_CHAT_ADMIN_TOKEN:-}
+      MCP_CHAT_BOT_TOKEN: ${MCP_CHAT_BOT_TOKEN:-}
+      MCP_CHAT_TEAM: ${MCP_CHAT_TEAM:-}
+      MAUTIC_API_PASSWORD: ${MAUTIC_API_PASSWORD:-}
+      # Time zone for marketing send times.
+      TIME_ZONE: ${TIME_ZONE:-UTC}
+      # Amazon SES keys for checking new marketing addresses (optional).
+      SES_VALIDATE_ACCESS_KEY_ID: ${SES_VALIDATE_ACCESS_KEY_ID:-}
+      SES_VALIDATE_SECRET_ACCESS_KEY: ${SES_VALIDATE_SECRET_ACCESS_KEY:-}
+      SES_VALIDATE_REGION: ${SES_VALIDATE_REGION:-}
+      KENER_API_KEY: ${KENER_API_KEY:-}
+      MCP_N8N_SECRET: ${MCP_N8N_SECRET:-}
+      N8N_API_KEY: ${N8N_API_KEY:-}
+      PROVISION_AK_TOKEN: ${PROVISION_AK_TOKEN:-}
+      # Encrypts each person's TryPost sign-in in /data/social.json.
+      MCP_SOCIAL_KEY: ${MCP_SOCIAL_KEY:-}
+      # Deal rooms (rooms profile).
+      ROOMS_HOST: ${ROOMS_HOST:-rooms.${DOMAIN}}
+      ROOMS_API_KEY: ${ROOMS_API_KEY:-}
+      # Links (links profile).
+      LINKS_HOST: ${LINKS_HOST:-links.${DOMAIN}}
+      LINKS_SHORT_HOST: ${LINKS_SHORT_HOST:-l.${DOMAIN}}
+      LINKS_API_KEY: ${LINKS_API_KEY:-}
+      # The social images service (brand voice, branded images); empty =
+      # no brand or image tools.
+      SOCIAL_RENDER_KEY: ${SOCIAL_RENDER_KEY:-}
+      SOCIAL_IMAGES_URL: http://social-images:8080
+      # Notetaker: its gateway and this workspace's key (as the launcher uses
+      # them); empty = no notetaker tools.
+      NOTETAKER_HOST: ${NOTETAKER_HOST:-}
+      NOTETAKER_KEY: ${NOTETAKER_KEY:-}
+      WORKSPACE_ID: ${WORKSPACE_ID:-}
+      APPS_HOST: ${APPS_HOST}
+      # Sent by Caddy with the launcher's Sales setup tab (/sales-setup).
+      LAUNCHER_API_KEY: ${LAUNCHER_API_KEY:-}
+      # The Sales setup record, also read by Deal rooms.
+      SALES_SETUP_DIR: /sales
+    volumes:
+      - ./stack/mcp:/app:ro
+      # lib/apps.mjs uses the provisioning code's HTTP helper.
+      - ./stack/n8n/provisioning/lib:/n8n/provisioning/lib:ro
+      # Audit log (audit-YYYY-MM.jsonl): who used which tool, with what; and
+      # social.json (people's TryPost sign-ins, encrypted).
+      - mcp_data:/data
+      # The sales setup (sales-setup.json, sales-setup-history.jsonl).
+      - sales_setup:/sales
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    # Owned by the container user (a fresh named volume is root's).
+    depends_on:
+      mcp-init: { condition: service_completed_successfully }
+
+  mcp-init:
+    image: node:${NODE_VERSION}
+    profiles: [assistant]
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+    command: ["chown", "1000:1000", "/data", "/sales"]
+    volumes:
+      - mcp_data:/data
+      - sales_setup:/sales
+
+volumes:
+  mcp_data:
+  sales_setup:

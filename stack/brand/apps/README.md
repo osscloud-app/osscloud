@@ -1,0 +1,31 @@
+# Brand sheets per app
+
+Served as `/.oss-brand/app.css` on each app's host (`caddy/Caddyfile` `(brand)`), after `/.oss-brand/tokens.css`. The front door links both into the app's pages, in the launcher's frame and in the app's own tab. Until a brand is saved, this sheet is served empty, so the app keeps its own look.
+
+Rules for these sheets:
+- **Only the app's own variables** (colours, font, corners). Never layouts, sizes or hidden elements, so an app update can't break its screens. The worst an update can do is drop a variable, and then that part shows the app's own colour again.
+- **Exceptions:** Mautic's old Bootstrap `.btn-primary`, Shlink's Tailwind classes and Invoice Ninja's client portal greys have fixed colours, so they're recoloured directly, colours only. n8n's brand buttons are matched by the stable prefix of their class name (`[class*="_brand_"]`). Invoice Ninja's primary buttons are matched by their inline accent background (see its row).
+- **`--oss-*`** follows the person's Appearance (`data-oss-appearance` on `<html>`, set by `look.js`), and the device's setting for Auto. **`--oss-light-*` and `--oss-dark-*`** are for apps that switch with a setting of their own: use those whenever the app has its own theme (most do), keyed to the app's own switch, so the sheet matches what the app shows even after someone changes the app's own theme. Chat has no switch of its own: `look.js` marks `data-oss-app-scheme` on `<html>` from its page background.
+- **Every colour is safe as text:** `primary`, `link` and `focus` meet their contrast on the pages apps use (`PAGES` in `launcher/brand.js`), so a sheet may map an app's primary colour to `primary` even where the app also uses it for text.
+- **Formats:** each colour comes as hex (`--oss-primary`), `-rgb` (`r, g, b`), `-rgb-sp` (`r g b`), `-hsl` (`h s% l%`), `-hsl-c` (`h, s%, l%`), and `-h`, `-s`, `-l`.
+- **Never hide or cover an app's attribution** (Invoice Ninja's "Powered by" mark). The one thing a sheet hides is Invoice Ninja's "Upgrade" / "Purchase White Label" button, outside its Settings screens.
+- **After an app update:** open the app with a strong brand colour (an orange such as `#fa6400`, and a bright yellow such as `#facc15`), in light and dark. Check that its primary button, links and focus ring took the colour, and that nothing became unreadable.
+
+What each sheet sets (in each app's own tab, light and dark). "The app's own settings" means the brand is also written into that app's settings on Save (`stack/n8n/provisioning/brand.js`):
+
+| Sheet | App | Sets |
+|---|---|---|
+| chat.css | Mattermost 12.1 | Primary button, links in messages (its theme sheet colours `.app__body a` directly, so they're set there), the selected channel's marker, font. The sidebar keeps its own colours |
+| crm.css | Twenty v2.59 | Accent buttons (they use `--t-color-blue` itself, so it's set on those buttons only: it's also the "blue" for tags), font (its body names Inter directly), `--t-accent-*`. It also applies on the page shown before Twenty starts |
+| sign.css | Documenso v2.22 | Primary button, font, corners. Its dark rule is `.dark:not(.dark-mode-disabled)`, so the sheet matches that specificity |
+| booking.css | Cal.com v6.2 | Primary button and font on the staff pages, onboarding included (`/onboarding*` is a staff path). Public booking pages use each person's brand colour (the app's own settings) |
+| helpdesk.css | Libredesk 2.9 agent app | Primary button, corners, font |
+| pm.css | Plane 1.5 | Its semantic accent variables (`--bg-accent-primary…`, links, focus), button text on accent (its dark theme puts black there), font (its body rule loads after the sheet, hence `html body`). Before its first-run setup only |
+| marketing.css | Mautic 7.2 | Admin: primary button, text buttons ("Save", "Quick filters": its primary colour as text) and font. Light or dark follows Mautic's own theme (`html[theme]`), not the device |
+| invoice.css | Invoice Ninja 5.13 | Primary buttons (Save, New Invoice): it puts each person's accent on them inline, then forces near-black over it, so its button component with an inline background gets the brand's button colours, the dark set in its own dark mode (`color-scheme: dark` on `<body>`). This is the one rule here that matches on markup, because its class names change every build. Font (it writes each person's font onto `<body>` inline, hence `!important`). Each person's accent colour is set in the app's own settings. Its "Upgrade" and "Purchase White Label" offers keep its blue. Client portal (the customer's invoices and payment page, the pages without the admin app's `#root`): the brand colour through its own `--portal-primary`, radio buttons, focus ring, button corners, the design system's neutrals on its fixed Tailwind greys (a copy of `launcher/tokens.css`'s, kept the same by a test), dark when the person's Appearance, else the device, is dark; Stripe's card field keeps a light box |
+| flows.css | n8n 2.47 | Owner-setup page: brand button and its text, font |
+| vault.css | Vaultwarden 1.37 | Variables and font |
+| status.css | Kener 4.2 admin | Font. Its accent is set in the app's own settings |
+| social.css | TryPost 2.1 | Primary buttons and their text, links, selected and highlighted items, focus ring, corners, font (headings too). Light or dark follows TryPost's own setting (`.dark` on `<html>`). Its chart colours, workspace logo and its own logo stay |
+| tables.css | Teable (community, release 2026-11-26) | Primary buttons and their text, focus ring, corners, font. Light or dark follows Teable's own theme setting (`.dark` on `<html>`). The grid's cells are drawn on a canvas and keep Teable's font; Teable's name, logo and icons stay |
+| links.css | Shlink web client 4.9 | Primary buttons and their text, the header bar, the selected menu item and tab, links, checkboxes, progress bars, focus rings, corners, font. Its Tailwind build writes the brand blue into each class (`.bg-lm-brand`, `.dark:bg-dm-brand`…), so those classes are recoloured, colours only, inside its own `utilities` and `base` layers so its hover and dark rules still apply. Light or dark follows Shlink's own theme setting (`data-theme` on `<html>`). Its chart colours stay |

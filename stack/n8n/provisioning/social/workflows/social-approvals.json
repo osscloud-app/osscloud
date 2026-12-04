@@ -1,0 +1,84 @@
+{
+ "id": "social-approvals",
+ "name": "Social · Approvals in chat",
+ "active": false,
+ "description": "Every minute: posts waiting for approval go to the Social approvals channel, one message per topic with each version's text and image; approvers react with ✅ to approve or 🚫 to fix them with Claude in the thread, and new messages there are requests for posts. Settings: scripts/setup-social.sh.",
+ "nodes": [
+  {
+   "id": "minute",
+   "name": "Every minute",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "cronExpression",
+       "expression": "* * * * *"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "manual",
+   "name": "Run now",
+   "type": "n8n-nodes-base.manualTrigger",
+   "typeVersion": 1,
+   "position": [
+    0,
+    200
+   ],
+   "parameters": {}
+  },
+  {
+   "id": "check",
+   "name": "Check the channel and Social",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    260,
+    100
+   ],
+   "parameters": {
+    "jsCode": "// Code: stack/n8n/provisioning/social/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('social/lib.js').readSettings(fs);\nconst out = await load('social/approvals.js').run({ settings, fs, request: (o) => this.helpers.httpRequest(o), requests: load('social/requests.js') });\nreturn [{ json: out }];\n"
+   }
+  }
+ ],
+ "connections": {
+  "Every minute": {
+   "main": [
+    [
+     {
+      "node": "Check the channel and Social",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Run now": {
+   "main": [
+    [
+     {
+      "node": "Check the channel and Social",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "saveManualExecutions": true,
+  "saveDataSuccessExecution": "none",
+  "saveDataErrorExecution": "all",
+  "callerPolicy": "workflowsFromSameOwner"
+ },
+ "pinData": {}
+}

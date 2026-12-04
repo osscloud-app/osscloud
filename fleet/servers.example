@@ -1,0 +1,4 @@
+# Servers scripts/fleet.sh manages: one ssh name per line (Tailscale names
+# from ~/.ssh/config). Copy to fleet/servers (not in git).
+server1.example
+server2.example

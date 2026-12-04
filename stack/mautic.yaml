@@ -1,0 +1,70 @@
+# Mautic bulk email marketing. Profile: marketing.
+# The image named by MAUTIC_IMAGE: upstream's with the Amazon SES plugin,
+# which sends through the SES API and marks contacts from SNS bounce and
+# complaint notifications at https://<MKT_HOST>/mailer/callback. The mailer
+# DSN is set in Mautic (Configuration > Email Settings).
+# Same image runs three roles: web, cron, worker (upstream examples/basic).
+
+x-mautic: &mautic
+  image: ${MAUTIC_IMAGE:?set MAUTIC_IMAGE in versions.env}
+  profiles: [marketing]
+  restart: unless-stopped
+  environment: &mautic-env
+    MAUTIC_DB_HOST: mysql
+    MAUTIC_DB_PORT: "3306"
+    MAUTIC_DB_DATABASE: mautic
+    MAUTIC_DB_USER: mautic
+    MAUTIC_DB_PASSWORD: ${MAUTIC_DB_PASSWORD}
+    MAUTIC_MESSENGER_DSN_EMAIL: doctrine://default
+    MAUTIC_MESSENGER_DSN_HIT: doctrine://default
+    MAUTIC_TRUSTED_PROXIES: '["0.0.0.0/0"]'   # only reachable via Caddy
+    DOCKER_MAUTIC_RUN_MIGRATIONS: "true"
+  volumes:
+    - mautic_config:/var/www/html/config
+    - mautic_logs:/var/www/html/var/logs
+    - mautic_media_files:/var/www/html/docroot/media/files
+    - mautic_media_images:/var/www/html/docroot/media/images
+
+services:
+  mautic-web:
+    <<: *mautic
+    mem_limit: 512m
+    depends_on:
+      mysql: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://localhost || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 20
+      start_period: 120s
+
+  mautic-cron:
+    <<: *mautic
+    mem_limit: 256m
+    environment:
+      <<: *mautic-env
+      DOCKER_MAUTIC_ROLE: mautic_cron
+      DOCKER_MAUTIC_RUN_MIGRATIONS: "false"
+    depends_on:
+      mautic-web: { condition: service_healthy }
+
+  # One consumer each for the email, hit and failed queues; each holds up
+  # to about 150 MB once it has handled a message.
+  mautic-worker:
+    <<: *mautic
+    mem_limit: 512m
+    environment:
+      <<: *mautic-env
+      DOCKER_MAUTIC_ROLE: mautic_worker
+      DOCKER_MAUTIC_RUN_MIGRATIONS: "false"
+      DOCKER_MAUTIC_WORKERS_CONSUME_EMAIL: "1"
+      DOCKER_MAUTIC_WORKERS_CONSUME_HIT: "1"
+      DOCKER_MAUTIC_WORKERS_CONSUME_FAILED: "1"
+    depends_on:
+      mautic-web: { condition: service_healthy }
+
+volumes:
+  mautic_config:
+  mautic_logs:
+  mautic_media_files:
+  mautic_media_images:

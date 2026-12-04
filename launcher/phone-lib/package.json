@@ -1,0 +1,14 @@
+{
+  "name": "launcher-phone-lib",
+  "private": true,
+  "description": "Builds launcher/jssip.js (JsSIP, the browser SIP client the launcher's phone uses).",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "jssip": "3.13.9"
+  }
+}

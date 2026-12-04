@@ -1,0 +1,3 @@
+/* Status page admin (Kener 4.2): the font only. Its colours and logo are
+   its own settings, written inline on every page. */
+body { font-family: var(--oss-font); }

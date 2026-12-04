@@ -1,0 +1,15 @@
+# Minimum safe version per app, from advisory reviews (docs/UPDATES.md).
+# scripts/check-versions.sh fails when a pin is below one, and the nightly
+# advisories workflow adds a line when a new advisory's fix
+# is newer than what is here. Tab-separated: variable, minimum, reason.
+AUTHENTIK_VERSION	2026.8.7	Nov 2026 batch incl. forward-auth path normalisation, request smuggling, policy fail-open (GHSA-55mc-jpww-xm3p, GHSA-hp5v-fgcf-jhrh, GHSA-jw8g-8f5p-9pwm)
+TWENTY_VERSION	2.52.0	credential leak (2.7.0) + field read bypass (GHSA-j86q-q8c2-f8x7)
+N8N_VERSION	2.50.2	expression sandbox escape (GHSA-w6f8-8qh4-h3j4) + three medium (Nov 2026)
+DOCUMENSO_VERSION	2.19.0	admin panel disclosure (GHSA-3494-9j87-fj64)
+INVOICENINJA_VERSION	5.13.28	Nov 2026 access-control fix
+PLANE_VERSION	1.5.1	access-control and editor XSS advisories 2026-11-30 (GHSA-59h7-j27m-3h35, GHSA-8fgw-5hj4-m25p)
+MATTERMOST_VERSION	12.1.0	current feature release (desktop clients >= 6.4 separately)
+CALCOM_VERSION	6.0.7	JWT auth bypass (GHSA-7hg4-x4pr-3hrg)
+VAULTWARDEN_VERSION	1.37.5	org member revocation (GHSA-69q9-v8p6-xvx3, high) + icons/emergency access
+LIBREDESK_VERSION	2.9.2	2025 HTML injection fixed
+RABBITMQ_VERSION	4.3.0	3.x end of life 2024-09-30; 4.x needs stack/plane/rabbitmq.conf

@@ -1,0 +1,12 @@
+[Unit]
+Description=Copy standby workspaces' files from their primary (scripts/standby.sh sync-all)
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=@PLATFORM@/scripts/standby.sh sync-all
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=2h

@@ -1,0 +1,420 @@
+{
+  "id": "content-blog-draft",
+  "name": "Content · Blog draft from a topic",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "nodes": [
+    {
+      "id": "hook",
+      "name": "Topic in",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "content-blog-draft",
+      "notes": "Inputs: topic (required), audience, notes, category (one of the site's category names). Makes a WordPress draft; a person edits and publishes it.",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "content-blog-draft",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "assistant-webhook-secret",
+          "name": "Assistant webhook secret"
+        }
+      }
+    },
+    {
+      "id": "manual",
+      "name": "Test run",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        220
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "settings",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        330,
+        100
+      ],
+      "notes": "The company's WordPress address and TryPost's API address (inside the workspace: http://social/api).",
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"wordpress_url\": \"http://wordpress\",\n  \"trypost_api_url\": \"http://social/api\"\n}",
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "sample",
+      "name": "Sample topic",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        220
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"body\": { \"input\": { \"topic\": \"How to plan a month of social posts in one afternoon\", \"audience\": \"owners of small service businesses\", \"category\": \"Guides\" } }\n}",
+        "options": {}
+      }
+    },
+    {
+      "id": "cats",
+      "name": "Site categories",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        100
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Settings').first().json.wordpress_url }}/wp-json/wp/v2/categories?per_page=100&_fields=id,name",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wordpressApi",
+        "options": {}
+      },
+      "credentials": {
+        "wordpressApi": {
+          "id": "wordpress-site",
+          "name": "WordPress site"
+        }
+      }
+    },
+    {
+      "id": "ask",
+      "name": "Build request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const src = $('Topic in').isExecuted ? $('Topic in').first().json : $('Sample topic').first().json;\nconst input = (src.body && src.body.input) || {};\nconst topic = String(input.topic || '').trim().slice(0, 500);\nif (!topic) throw new Error('topic is required');\nconst categories = $input.all().map((i) => i.json).filter((c) => c && c.name);\nconst lines = [\n  `Topic: ${topic}`,\n  input.audience ? `Reader: ${String(input.audience).slice(0, 300)}` : 'Reader: the business\\'s customers',\n  input.notes ? `Notes from the editor: ${String(input.notes).slice(0, 2000)}` : '',\n  input.category ? `Preferred category: ${String(input.category).slice(0, 100)}` : '',\n  `Category names: ${categories.map((c) => c.name).join(', ') || '(none)'}`,\n].filter(Boolean);\nreturn [{ json: { prompt: lines.join('\\n'), categories, requested_by: (src.body && src.body.requested_by) || null } }];"
+      }
+    },
+    {
+      "id": "claude",
+      "name": "Claude writes the post",
+      "type": "@n8n/n8n-nodes-langchain.anthropic",
+      "typeVersion": 1,
+      "position": [
+        880,
+        100
+      ],
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "modelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-opus-5-5"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.prompt }}",
+              "role": "user"
+            }
+          ]
+        },
+        "simplify": true,
+        "options": {
+          "system": "You write blog posts for a small business's WordPress site.\nWrite in plain, clear English for the reader named in the request. No filler, no clichés, no invented facts, statistics, quotes or customer names; where a fact is needed and not given, write [check: ...] so an editor fills it in.\nReturn only a JSON object, no other text, with these keys:\n- \"title\": the post title, under 65 characters\n- \"slug\": lowercase words joined by hyphens\n- \"excerpt\": one or two sentences, under 300 characters\n- \"seo_title\": under 60 characters\n- \"meta_description\": under 155 characters\n- \"focus_keyword\": two to four words\n- \"category\": one of the category names given in the request, or \"\" if none fits\n- \"content_html\": the body as HTML using only <h2>, <h3>, <p>, <ul>, <ol>, <li>, <strong>, <em> and <a>; 700 to 1200 words; no <h1>",
+          "maxTokens": 8000
+        }
+      },
+      "credentials": {
+        "anthropicApi": {
+          "id": "anthropic",
+          "name": "Anthropic"
+        }
+      }
+    },
+    {
+      "id": "parse",
+      "name": "Read Claude's JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const r = $input.first().json;\nconst text = (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');\nconst m = text.match(/\\{[\\s\\S]*\\}/);\nif (!m) throw new Error('Claude did not return JSON');\nconst p = JSON.parse(m[0]);\nfor (const k of ['title', 'content_html']) if (!p[k]) throw new Error(`missing ${k}`);\nconst cats = $('Build request').first().json.categories;\nconst cat = cats.find((c) => c.name.toLowerCase() === String(p.category || '').toLowerCase());\nreturn [{ json: { ...p, category_ids: cat ? [cat.id] : [] } }];"
+      }
+    },
+    {
+      "id": "wp",
+      "name": "Create WordPress draft",
+      "type": "n8n-nodes-base.wordpress",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        100
+      ],
+      "parameters": {
+        "title": "={{ $json.title }}",
+        "additionalFields": {
+          "content": "={{ $json.content_html }}",
+          "slug": "={{ $json.slug }}",
+          "status": "draft",
+          "categories": "={{ $json.category_ids.join(',') }}"
+        }
+      },
+      "credentials": {
+        "wordpressApi": {
+          "id": "wordpress-site",
+          "name": "WordPress site"
+        }
+      }
+    },
+    {
+      "id": "seo",
+      "name": "Excerpt and SEO fields",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        100
+      ],
+      "notes": "The meta keys are Yoast SEO's. The site must let the REST API write them (a small plugin, docs/SOCIAL.md).",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json._links.self[0].href }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "wordpressApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ excerpt: $('Read Claude\\'s JSON').first().json.excerpt || '', meta: { _yoast_wpseo_title: $('Read Claude\\'s JSON').first().json.seo_title || '', _yoast_wpseo_metadesc: $('Read Claude\\'s JSON').first().json.meta_description || '', _yoast_wpseo_focuskw: $('Read Claude\\'s JSON').first().json.focus_keyword || '' } }) }}",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "wordpressApi": {
+          "id": "wordpress-site",
+          "name": "WordPress site"
+        }
+      }
+    },
+    {
+      "id": "out",
+      "name": "Result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1760,
+        100
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ JSON.stringify({ draft: true, id: $('Create WordPress draft').first().json.id, title: $('Create WordPress draft').first().json.title.raw || $('Create WordPress draft').first().json.title.rendered, edit_link: $('Settings').first().json.wordpress_url + '/wp-admin/post.php?action=edit&post=' + $('Create WordPress draft').first().json.id, seo_saved: !$json.error }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "reply",
+      "name": "Reply",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "if",
+      "name": "Came from the webhook?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $('Topic in').isExecuted }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Topic in": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test run": {
+      "main": [
+        [
+          {
+            "node": "Sample topic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sample topic": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Site categories": {
+      "main": [
+        [
+          {
+            "node": "Build request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build request": {
+      "main": [
+        [
+          {
+            "node": "Claude writes the post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude writes the post": {
+      "main": [
+        [
+          {
+            "node": "Read Claude's JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Claude's JSON": {
+      "main": [
+        [
+          {
+            "node": "Create WordPress draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create WordPress draft": {
+      "main": [
+        [
+          {
+            "node": "Excerpt and SEO fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Excerpt and SEO fields": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result": {
+      "main": [
+        [
+          {
+            "node": "Came from the webhook?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Came from the webhook?": {
+      "main": [
+        [
+          {
+            "node": "Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Site categories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

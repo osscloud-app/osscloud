@@ -1,0 +1,105 @@
+# Help desk: Libredesk, a support desk where email, the website chat widget
+# and its contact form all become tickets. Profile: helpdesk.
+#
+# One per workspace, at HELPDESK_HOST (support.<domain>). Visitors
+# see only its public parts there: the chat widget (embedded on a
+# website), the help center and satisfaction surveys. Agents open it from the
+# hub and sign in through Authentik (OIDC, provider "Help desk",
+# stack-sso.yaml); Caddy gates every agent path (caddy/Caddyfile).
+#
+# scripts/setup-helpdesk.sh does the one-time setup: the database, settings,
+# Authentik sign-in, outgoing mail, n8n's API key, the help center and the
+# "we got your message" reply. People's Help desk access (People page) makes
+# the agent accounts through n8n (adapter libredesk).
+#
+# Data is in the workspace's Postgres (database "helpdesk"), so the nightly
+# dump backs it up, and attachments in the helpdesk_uploads volume (backed up
+# with the other volumes). Its queue and cache are in a Redis of its own
+# (helpdesk-redis).
+
+services:
+  helpdesk:
+    # The build named by LIBREDESK_IMAGE (.env.example, docs/HELPDESK-PAGE-HELP.md).
+    image: ${LIBREDESK_IMAGE:?set LIBREDESK_IMAGE in .env}
+    profiles: [helpdesk]
+    restart: unless-stopped
+    mem_limit: 384m
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    environment:
+      # Everything in config.toml can be set as LIBREDESK_<SECTION>__<KEY>.
+      # Settings people change in the app (site name, address, mail) live in
+      # the database; setup-helpdesk.sh sets them.
+      LIBREDESK_APP__ENV: prod
+      LIBREDESK_APP__LOG_LEVEL: info
+      # Versions are pinned here (LIBREDESK_VERSION); no update checks.
+      LIBREDESK_APP__CHECK_UPDATES: "false"
+      # Exactly 32 characters (gen-secrets.sh: __GENERATE_32__). Encrypts
+      # mailbox passwords and OIDC secrets in the database: never change it.
+      LIBREDESK_APP__ENCRYPTION_KEY: ${HELPDESK_ENCRYPTION_KEY}
+      LIBREDESK_DB__HOST: postgres
+      LIBREDESK_DB__USER: helpdesk
+      LIBREDESK_DB__PASSWORD: ${HELPDESK_DB_PASSWORD}
+      LIBREDESK_DB__DATABASE: helpdesk
+      LIBREDESK_DB__MAX_OPEN: "10"
+      LIBREDESK_DB__MAX_IDLE: "5"
+      LIBREDESK_REDIS__ADDRESS: helpdesk-redis:6379
+      # Agents sign in through Authentik only. Libredesk keeps its password
+      # form on by itself while no OIDC provider is switched on (first setup).
+      # Break-glass: HELPDESK_FORCE_LOCAL_LOGIN=true shows the form again
+      # (https://<host>/?local=1, user "System"). Remove it afterwards.
+      LIBREDESK_AUTH__LOCAL_LOGIN_ENABLED: ${HELPDESK_FORCE_LOCAL_LOGIN:-false}
+      # Libredesk's guard against admin-entered URLs (webhooks, AI endpoints,
+      # OIDC) that point at private addresses is off. Only Help desk admins
+      # can enter such URLs.
+      LIBREDESK_SSRF__ENABLED: "false"
+      # Only used by --install on the very first start: the "System" user's
+      # password (the break-glass admin). Libredesk wants upper, lower, a
+      # digit and a symbol.
+      LIBREDESK_SYSTEM_USER_PASSWORD: Helpdesk-${HELPDESK_ADMIN_PASSWORD}
+    volumes:
+      - helpdesk_uploads:/libredesk/uploads
+    # Waits up to about 4 minutes for Authentik to be ready, then runs the
+    # schema install, migrations and the server.
+    command:
+      - sh
+      - -c
+      - >-
+        i=0; until wget -q -T 5 -O /dev/null http://authentik-server:9000/-/health/ready/ || [ $$i -ge 24 ]; do i=$$((i+1)); sleep 5; done;
+        ./libredesk --install --idempotent-install --yes && ./libredesk --upgrade --yes && exec ./libredesk
+    depends_on:
+      postgres: { condition: service_healthy }
+      helpdesk-redis: { condition: service_healthy }
+    healthcheck:
+      # busybox wget; 127.0.0.1, since "localhost" resolves to ::1 first.
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:9000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  helpdesk-redis:
+    image: valkey/valkey:${VALKEY_VERSION}
+    profiles: [helpdesk]
+    restart: unless-stopped
+    mem_limit: 96m
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    # Sessions, rate limits and cache: nothing on disk (a restart signs
+    # everyone out; they come straight back through Authentik).
+    command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  helpdesk_uploads:

@@ -1,0 +1,219 @@
+# Checks on every pull request (Renovate's included) and every release tag
+# (docs/UPDATES.md). Nothing here deploys: rolling out is scripts/fleet.sh.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["r*"]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compose files resolve, with every app on
+        run: |
+          cp .env.example .env
+          printf 'CALLS_PORT=8443\nCALLS_PUBLIC_IP=203.0.113.1\n' >> .env
+          docker compose --profile '*' config -q
+          docker compose -f compose.yaml -f compose.calls.yaml --profile '*' config -q
+          docker compose --profile '*' config --images | sort -u > images.txt
+          cat images.txt
+          if grep -E ':(latest)?$' images.txt; then echo "::error::an image without a pinned tag (above)"; exit 1; fi
+
+      - name: Versions are at or above the reviewed minimums
+        run: QUIET=1 scripts/check-versions.sh --release
+
+      - name: Accepted image CVEs are well formed (ops/scan-ignore.tsv)
+        run: |
+          [ -f ops/scan-ignore.tsv ] || exit 0
+          awk -F'\t' -v today="$(date -u +%F)" '!/^#/ && NF {
+            if (NF != 4 || $2 !~ /^(CVE-[0-9]+-[0-9]+|GHSA(-[0-9a-z]+)+)$/ || $3 !~ /^20[0-9][0-9]-[01][0-9]-[0-3][0-9]$/ || $4 == "") {
+              printf "::error file=ops/scan-ignore.tsv,line=%d::want 4 tab-separated fields: image repository, CVE id, until (YYYY-MM-DD), why\n", NR; bad = 1
+            } else if ($3 < today) {
+              printf "::warning file=ops/scan-ignore.tsv,line=%d::%s in %s was accepted until %s: review it again\n", NR, $2, $1, $3
+            }
+          } END { exit bad }' ops/scan-ignore.tsv
+
+      - name: Versions live only in versions.env
+        run: |
+          if grep -nE '^[A-Z0-9_]+_(VERSION|IMAGE)=' .env.example; then
+            echo "::error::move these to versions.env (docs/UPDATES.md)"; exit 1
+          fi
+
+      - name: Scripts parse
+        run: |
+          for f in scripts/*.sh; do bash -n "$f"; done
+          python3 -m py_compile scripts/check-advisories.py scripts/check-doc-links.py
+
+      - name: Upgrade script tests
+        run: scripts/test/upgrade-workspace.test.sh
+
+      - name: Advisory check tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+
+      - name: Doc links and anchors resolve
+        run: python3 scripts/check-doc-links.py
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: Provisioning adapter tests
+        # A glob, not the folder: Node 24 doesn't take a directory here.
+        run: node --test 'stack/n8n/provisioning/test/*.test.js'
+      - name: Claude assistant (MCP server) tests
+        run: node --test 'stack/mcp/test/*.test.mjs'
+      - name: Deal rooms tests
+        run: node --test 'stack/rooms/test/*.test.mjs'
+      - name: Deal room editor bundle is up to date
+        working-directory: stack/rooms/editor
+        run: npm ci --ignore-scripts --no-audit --no-fund && node build.mjs --check
+      - name: Conversations tables bundle is up to date
+        working-directory: launcher/conversations-lib
+        run: npm ci --ignore-scripts --no-audit --no-fund && node build.mjs --check
+      - name: Brand colour tests (launcher/brand.js)
+        run: node --test 'launcher/test/*.test.mjs'
+      - name: Notetaker gateway and phone call tests
+        run: node --test 'notetaker/test/*.test.mjs'
+      - name: Phone config tests
+        run: python3 -m unittest discover -s phone -p 'test_*.py'
+      - name: Chat bridge plugin tests
+        run: node --test 'stack/mattermost/test/*.test.mjs'
+      - name: Social images and TryPost overrides tests
+        run: node --test 'stack/social-images/test/*.test.mjs' 'stack/social/test/*.test.mjs'
+      - name: Tables form check tests
+        run: node --test 'stack/tables-check/test/*.test.mjs'
+      - name: The hub's tokens.css is the launcher's
+        run: cmp launcher/tokens.css hub/tokens.css
+
+      - name: Release notes have a complete header
+        run: scripts/check-release-notes.sh releases/r*.md
+
+      - name: A release tag has release notes
+        if: startsWith(github.ref, 'refs/tags/r')
+        run: scripts/check-release-notes.sh "releases/${GITHUB_REF_NAME}.md"
+
+  # Fails on any tracked line that matches a pattern in the OSS_DENY_LIST
+  # secret (one Perl regex per line, # comments allowed); OSS_DENY_ACCEPT
+  # holds fixed strings for accepted hits. Output names only file:line, never a pattern.
+  # Without the secret (a fork's pull request) the pattern check is skipped.
+  # gitleaks runs on every change, on the tracked files only.
+  privacy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: No deny-list matches (OSS_DENY_LIST)
+        env:
+          DENY: ${{ secrets.OSS_DENY_LIST }}
+          ACCEPT: ${{ secrets.OSS_DENY_ACCEPT }}
+        run: |
+          if [ -z "$DENY" ]; then
+            echo "::notice::OSS_DENY_LIST isn't available here (a fork?): pattern check skipped"; exit 0
+          fi
+          t="$RUNNER_TEMP"
+          printf '%s\n' "$DENY" | grep -vE '^\s*(#|$)' > "$t/deny"
+          printf '%s\n' "$ACCEPT" | grep -vE '^\s*(#|$)' > "$t/accept" || true
+          : > "$t/hits"
+          while IFS= read -r p; do
+            git grep -nIP -e "$p" -- . ':!*.png' >> "$t/hits" 2>/dev/null || true
+            git ls-files | P="$p" perl -ne 'chomp; print "$_:1:(file name)\n" if /$ENV{P}/' >> "$t/hits" || true
+          done < "$t/deny"
+          if [ -s "$t/accept" ]; then grep -vF -f "$t/accept" "$t/hits" > "$t/left" || true; else cp "$t/hits" "$t/left"; fi
+          if [ -s "$t/left" ]; then
+            cut -d: -f1,2 "$t/left" | sort -u | while IFS=: read -r f l; do
+              echo "::error file=$f,line=$l::matches a pattern in OSS_DENY_LIST"
+            done
+            exit 1
+          fi
+          echo "no matches in $(git ls-files | wc -l) files"
+
+      - name: No secrets in tracked files (gitleaks)
+        env:
+          GITLEAKS: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+        run: |
+          mkdir -p "$RUNNER_TEMP/tree"
+          git ls-files -z | tar --null -T - -cf - | tar -xf - -C "$RUNNER_TEMP/tree"
+          docker run --rm -v "$RUNNER_TEMP/tree:/scan:ro" "$GITLEAKS" dir /scan --redact --no-banner
+
+  # Images that changed in this pull request: no critical CVE with a fix
+  # available. Trivy runs as its image pinned by digest.
+  scan-changed-images:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Images added by this change
+        run: |
+          images() { cp .env.example .env; docker compose --profile '*' config --images 2>/dev/null | sort -u; rm -f .env; }
+          images > new.txt
+          git checkout -q "${{ github.event.pull_request.base.sha }}"
+          images > old.txt
+          git checkout -q -
+          comm -13 old.txt new.txt > changed.txt
+          echo "changed images:"; cat changed.txt
+      - name: Scan them
+        env:
+          TRIVY: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+        # Trivy exits 1 on its own errors too (an image that isn't pushed
+        # yet, a registry hiccup), so findings get their own code, 3, and the
+        # two failures get different messages. Images from this repository's
+        # owner on ghcr.io are waited for up to 20 minutes; others get three tries.
+        run: |
+          own="ghcr.io/${GITHUB_REPOSITORY_OWNER}/"
+          cves="" unscanned=""
+          # ignores <image>: the CVEs ops/scan-ignore.tsv accepts for the image's repository, as a Trivy ignore file.
+          ignores() { : > "$RUNNER_TEMP/ignore"; [ -f ops/scan-ignore.tsv ] || return 0; awk -F'\t' -v r="${1%:*}" '!/^#/ && $1 == r { print $2 " exp:" $3 }' ops/scan-ignore.tsv > "$RUNNER_TEMP/ignore"; }
+          while read -r img; do
+            [ -n "$img" ] || continue
+            if [ "${img#"$own"}" != "$img" ]; then
+              for i in $(seq 1 40); do
+                docker manifest inspect "$img" >/dev/null 2>&1 && break
+                [ "$i" = 1 ] && echo "::notice::waiting for $img to be pushed (up to 20 minutes)"
+                sleep 30
+              done
+            fi
+            echo "::group::$img"
+            for try in 1 2 3; do
+              rc=0
+              ignores "$img"
+              docker run --rm -v trivy-cache:/root/.cache -v "$RUNNER_TEMP/ignore:/ignore:ro" "$TRIVY" image --quiet --scanners vuln \
+                --severity CRITICAL --ignore-unfixed --exit-code 3 --ignorefile /ignore "$img" || rc=$?
+              case $rc in 0|3) break ;; esac
+              [ "$try" = 3 ] || { echo "scan failed (exit $rc), trying again in 30 s"; sleep 30; }
+            done
+            echo "::endgroup::"
+            case $rc in
+              0) ;;
+              3) cves="$cves $img" ;;
+              *) unscanned="$unscanned $img" ;;
+            esac
+          done < changed.txt
+          for img in $cves; do
+            echo "::error::$img has critical CVEs with fixes available (see its group above)"
+          done
+          for img in $unscanned; do
+            echo "::error::$img couldn't be scanned (see its group above). If it's a build from this repository that isn't pushed yet, re-run this job once it is."
+          done
+          [ -z "$cves$unscanned" ]

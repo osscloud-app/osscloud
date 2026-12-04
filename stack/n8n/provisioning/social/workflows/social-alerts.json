@@ -1,0 +1,127 @@
+{
+ "id": "social-alerts",
+ "name": "Social · Alerts in chat",
+ "active": false,
+ "description": "Posts to the Social chat channel when a post waits for approval, is published, fails or is removed on the network. TryPost's webhook, and a check every 5 minutes for posts waiting for approval. Settings: scripts/setup-social.sh.",
+ "nodes": [
+  {
+   "id": "hook",
+   "name": "From TryPost",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    0
+   ],
+   "webhookId": "6f1c2a9e-4b7d-4e35-9a0c-1d8e5b3f7a42",
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "social-events",
+    "responseMode": "lastNode",
+    "responseData": "firstEntryJson",
+    "options": {
+     "rawBody": true
+    }
+   }
+  },
+  {
+   "id": "event",
+   "name": "Post the event",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    260,
+    0
+   ],
+   "parameters": {
+    "jsCode": "// Code: stack/n8n/provisioning/social/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('social/lib.js').readSettings(fs);\n// The raw request body, as bytes, for the signature check.\nconst item = $input.first();\nif (!item.binary || !item.binary.data) throw new Error('no raw body');\nlet raw = await this.helpers.getBinaryDataBuffer(0, 'data');\nif (raw && raw.type === 'Buffer' && Array.isArray(raw.data)) raw = Uint8Array.from(raw.data);\nconst headers = item.json.headers || {};\nconst out = await load('social/alerts.js').onEvent({ settings, fs, raw: Buffer.from(raw).toString('utf8'), signature: headers['x-webhook-signature'], request: (o) => this.helpers.httpRequest(o) });\nreturn [{ json: out }];\n"
+   }
+  },
+  {
+   "id": "every5",
+   "name": "Every 5 minutes",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    300
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "minutes",
+       "minutesInterval": 5
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "manual",
+   "name": "Run now",
+   "type": "n8n-nodes-base.manualTrigger",
+   "typeVersion": 1,
+   "position": [
+    0,
+    500
+   ],
+   "parameters": {}
+  },
+  {
+   "id": "pending",
+   "name": "Waiting for approval",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    260,
+    300
+   ],
+   "parameters": {
+    "jsCode": "// Code: stack/n8n/provisioning/social/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('social/lib.js').readSettings(fs);\nconst out = await load('social/alerts.js').pending({ settings, fs, request: (o) => this.helpers.httpRequest(o) });\nreturn [{ json: out }];\n"
+   }
+  }
+ ],
+ "connections": {
+  "From TryPost": {
+   "main": [
+    [
+     {
+      "node": "Post the event",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Every 5 minutes": {
+   "main": [
+    [
+     {
+      "node": "Waiting for approval",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Run now": {
+   "main": [
+    [
+     {
+      "node": "Waiting for approval",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "saveManualExecutions": true,
+  "saveDataSuccessExecution": "none",
+  "callerPolicy": "workflowsFromSameOwner"
+ },
+ "pinData": {}
+}

@@ -1,0 +1,62 @@
+/* Chat (Mattermost 12.1): its theme's button, link and active-item colours
+   and the font. Mattermost writes the theme onto <html> as inline style
+   when it starts, hence !important. Its themes have no light or dark class,
+   so look.js marks which one it shows (data-oss-app-scheme, from its page
+   background): the light set by default, the dark set on a dark theme
+   (Onyx, which Appearance: Dark picks, or the person's own). Each person's own theme choice keeps its
+   other colours. The sidebar's own colours are left alone. */
+:root {
+  --button-bg: var(--oss-light-primary) !important;
+  --button-bg-rgb: var(--oss-light-primary-rgb) !important;
+  --button-color: var(--oss-light-on-primary) !important;
+  --button-color-rgb: var(--oss-light-on-primary-rgb) !important;
+  --link-color: var(--oss-light-link) !important;
+  --link-color-rgb: var(--oss-light-link-rgb) !important;
+  --sidebar-text-active-border: var(--oss-light-primary) !important;
+  --sidebar-text-active-border-rgb: var(--oss-light-primary-rgb) !important;
+}
+:root[data-oss-app-scheme="dark"] {
+  --button-bg: var(--oss-dark-primary) !important;
+  --button-bg-rgb: var(--oss-dark-primary-rgb) !important;
+  --button-color: var(--oss-dark-on-primary) !important;
+  --button-color-rgb: var(--oss-dark-on-primary-rgb) !important;
+  --link-color: var(--oss-dark-link) !important;
+  --link-color-rgb: var(--oss-dark-link-rgb) !important;
+  --sidebar-text-active-border: var(--oss-dark-primary) !important;
+  --sidebar-text-active-border-rgb: var(--oss-dark-primary-rgb) !important;
+}
+body { font-family: var(--oss-font) !important; }
+/* The font everywhere, not only the message area: everything inherits the
+   body's font, including rules that name Open Sans or Metropolis directly
+   (the sidebar, headers, modals). Code keeps its monospace
+   (its children inherit it), and icons are unaffected: their glyphs are
+   drawn by ::before, which sets its own icon font. */
+body.app__body { --font-family-body: var(--oss-font) !important; --font-family-heading: var(--oss-font) !important; }
+body.app__body *:not(code, pre, kbd, samp, .katex) { font-family: inherit !important; }
+/* Links in messages and the channel intro: its generated theme sheet
+   colours `.app__body a` directly rather than through --link-color. The
+   sidebar keeps its own colours. */
+.app__body .app__content a:not(.btn), .app__body .app__content a:not(.btn):focus,
+.app__body .app__content a:not(.btn):hover { color: var(--oss-light-link) !important; }
+/* Link-coloured buttons (.color--link, e.g. "Invite Members"): in the
+   sidebar they sit on its dark background, so the dark link colour. */
+.app__body .app__content .color--link { color: var(--oss-light-link) !important; }
+:root[data-oss-app-scheme="dark"] .app__body .app__content a:not(.btn),
+:root[data-oss-app-scheme="dark"] .app__body .app__content a:not(.btn):focus,
+:root[data-oss-app-scheme="dark"] .app__body .app__content a:not(.btn):hover,
+:root[data-oss-app-scheme="dark"] .app__body .app__content .color--link { color: var(--oss-dark-link) !important; }
+.app__body #SidebarContainer .color--link { color: var(--oss-dark-link) !important; }
+/* Corners: its radius scale (Mattermost 9+). Fully round shapes (avatars,
+   pills, --radius-full and --radius-pill) keep their own. */
+:root {
+  --radius-xs: var(--oss-radius-sm) !important;
+  --radius-s: var(--oss-radius-sm) !important;
+  --radius-m: var(--oss-radius) !important;
+  --radius-l: var(--oss-radius-lg) !important;
+  --radius-xl: var(--oss-radius-lg) !important;
+}
+/* Parts that name their corners directly: the sidebar's buttons, the
+   content panel, buttons, fields, menus and dialogs. */
+.app__body :is(.SidebarFilters_filterButton, .splitSendButton, .SidebarChannelNavigator_jumpToButton, .nav-pills__unread-indicator, .btn, .form-control, .dropdown-menu, .Menu__content, .tooltip-inner, .post-menu, .a11y__popup) { border-radius: var(--oss-radius) !important; }
+.app__body :is(.modal-content, .app__content) { border-radius: var(--oss-radius-lg) !important; }
+.app__body .separator__text { border-radius: var(--oss-radius-xl) !important; } /* the date pill */

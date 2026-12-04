@@ -1,0 +1,123 @@
+{
+  "id": "assistant-bookings",
+  "name": "Assistant · Bookings",
+  "active": false,
+  "nodes": [
+    {
+      "id": "hook",
+      "name": "From the MCP server",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "assistant-bookings",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "assistant-bookings",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "assistant-webhook-secret",
+          "name": "Assistant webhook secret"
+        }
+      }
+    },
+    {
+      "id": "prep",
+      "name": "Build query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Assistant · Bookings: the MCP server's booking_ tools ask\n// here. Reads the Booking\n// database as mcp_calcom (SELECT on a few columns only). host_email: only\n// that person's bookings ('' = everyone's, for Booking admins). The MCP server\n// sets it from the signed-in person; the webhook checks X-Assistant-Secret.\nconst b = $input.first().json.body || {};\nconst lim = Math.min(Math.max(parseInt(b.limit, 10) || 20, 1), 50);\nconst day = (s, d) => (/^\\d{4}-\\d{2}-\\d{2}$/.test(s || '') ? s : d);\nconst host = String(b.host_email || '').toLowerCase();\nif (b.op === 'event_types') {\n  // Personal event types only.\n  return [{ json: { sql: `SELECT e.id, e.title, e.slug, e.length, u.username\n      FROM \"EventType\" e JOIN users u ON u.id = e.\"userId\"\n     WHERE NOT e.hidden AND e.\"teamId\" IS NULL AND u.username IS NOT NULL AND NOT u.locked\n       AND ($1 = '' OR lower(u.email) = $1)\n     ORDER BY u.username, e.title LIMIT 100`, params: [host] } }];\n}\nif (b.op === 'bookings') {\n  const today = new Date().toISOString().slice(0, 10);\n  return [{ json: { sql: `SELECT b.uid, b.title, b.\"startTime\", b.\"endTime\", b.status, b.location,\n        u.name AS host, e.title AS event_type, e.\"schedulingType\" AS scheduling_type,\n        (SELECT json_agg(json_build_object('name', a.name, 'email', a.email)) FROM \"Attendee\" a WHERE a.\"bookingId\" = b.id) AS attendees\n      FROM \"Booking\" b LEFT JOIN users u ON u.id = b.\"userId\" LEFT JOIN \"EventType\" e ON e.id = b.\"eventTypeId\"\n     WHERE b.\"startTime\" >= $1::date AND b.\"startTime\" < $2::date\n       AND ($3 = '' OR lower(u.email) = $3)\n       AND ($4 = '' OR EXISTS (SELECT 1 FROM \"Attendee\" a WHERE a.\"bookingId\" = b.id AND lower(a.email) = $4))\n     ORDER BY b.\"startTime\" LIMIT ${lim}`,\n    params: [day(b.from, today), day(b.to, '2999-01-01'), host, String(b.attendee || '').toLowerCase()] } }];\n}\nif (b.op === 'agenda') {\n  // One person's own accepted or pending bookings between two times, at most 15 days apart.\n  const from = Date.parse(b.from), to = Date.parse(b.to);\n  if (!host || Number.isNaN(from) || Number.isNaN(to) || to <= from || to - from > 15 * 86400000) throw new Error('bad agenda request');\n  // Booking times are stored as UTC without a zone: compare and answer in UTC.\n  return [{ json: { sql: `SELECT b.uid, b.title, b.location,\n        to_char(b.\"startTime\", 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"startTime\",\n        to_char(b.\"endTime\", 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"endTime\",\n        b.metadata->>'videoCallUrl' AS video_url,\n        (SELECT a.name FROM \"Attendee\" a WHERE a.\"bookingId\" = b.id ORDER BY a.id LIMIT 1) AS guest\n      FROM \"Booking\" b JOIN users u ON u.id = b.\"userId\"\n     WHERE lower(u.email) = $3 AND b.status IN ('accepted', 'pending')\n       AND b.\"endTime\" > ($1::timestamptz AT TIME ZONE 'UTC') AND b.\"startTime\" < ($2::timestamptz AT TIME ZONE 'UTC')\n     ORDER BY b.\"startTime\" LIMIT 100`,\n    params: [new Date(from).toISOString(), new Date(to).toISOString(), host] } }];\n}\nif (b.op === 'new_bookings') {\n  // Bookings on the given booking pages created or changed since `since`, for the CRM sync.\n  const since = Number.isNaN(Date.parse(b.since)) ? new Date(Date.now() - 86400000).toISOString() : new Date(b.since).toISOString();\n  return [{ json: { sql: `SELECT b.id, b.uid, b.\"createdAt\", b.\"updatedAt\", b.status, b.\"startTime\", b.\"endTime\", b.title, b.responses,\n        e.slug AS event_slug, e.title AS event_title, e.\"schedulingType\" AS scheduling_type, u.name AS host_name, lower(u.email) AS host_email,\n        (SELECT json_agg(json_build_object('name', a.name, 'email', lower(a.email)) ORDER BY a.id) FROM \"Attendee\" a WHERE a.\"bookingId\" = b.id) AS attendees\n      FROM \"Booking\" b JOIN \"EventType\" e ON e.id = b.\"eventTypeId\" LEFT JOIN users u ON u.id = b.\"userId\"\n     WHERE e.slug = ANY(string_to_array($2, '|'))\n       AND (b.\"createdAt\" >= $1::timestamptz OR b.\"updatedAt\" >= $1::timestamptz)\n     ORDER BY b.\"createdAt\" LIMIT 200`, params: [since, String(b.slugs || '')] } }];\n}\nif (b.op === 'booking_page') {\n  // One booking with its page: who holds it, the people on the page (Host) and the guests.\n  if (!/^[A-Za-z0-9_-]{6,64}$/.test(String(b.uid || ''))) throw new Error('bad booking uid');\n  return [{ json: { sql: `SELECT b.uid, b.title, b.status, b.location,\n        to_char(b.\"startTime\", 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"startTime\",\n        to_char(b.\"endTime\", 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS \"endTime\",\n        e.id AS event_type_id, e.title AS event_title, e.\"teamId\" AS team_id, e.\"schedulingType\" AS scheduling_type,\n        lower(u.email) AS owner_email, u.name AS owner_name,\n        (SELECT json_agg(json_build_object('email', lower(hu.email), 'name', hu.name) ORDER BY hu.name)\n           FROM \"Host\" h JOIN users hu ON hu.id = h.\"userId\" WHERE h.\"eventTypeId\" = e.id AND NOT hu.locked) AS people,\n        (SELECT json_agg(json_build_object('name', a.name, 'email', lower(a.email)) ORDER BY a.id) FROM \"Attendee\" a WHERE a.\"bookingId\" = b.id) AS guests\n      FROM \"Booking\" b JOIN \"EventType\" e ON e.id = b.\"eventTypeId\" LEFT JOIN users u ON u.id = b.\"userId\"\n     WHERE b.uid = $1`, params: [String(b.uid)] } }];\n}\nif (b.op === 'shared_pages') {\n  // Personal pages shared by several people that the given person is on (or all, for admins).\n  return [{ json: { sql: `SELECT e.id, e.title, e.slug, e.length, e.\"schedulingType\" AS scheduling_type,\n        o.username AS owner_username, o.name AS owner_name,\n        (SELECT json_agg(json_build_object('email', lower(hu.email), 'name', hu.name) ORDER BY hu.name)\n           FROM \"Host\" h JOIN users hu ON hu.id = h.\"userId\" WHERE h.\"eventTypeId\" = e.id AND NOT hu.locked) AS people\n      FROM \"EventType\" e JOIN users o ON o.id = e.\"userId\"\n     WHERE e.\"teamId\" IS NULL AND e.\"schedulingType\" IS NOT NULL AND NOT e.hidden\n       AND ($1 = '' OR EXISTS (SELECT 1 FROM \"Host\" h JOIN users hu ON hu.id = h.\"userId\"\n                               WHERE h.\"eventTypeId\" = e.id AND lower(hu.email) = $1))\n     ORDER BY e.title LIMIT 100`, params: [host] } }];\n}\nthrow new Error('unknown op');\n"
+      }
+    },
+    {
+      "id": "sql",
+      "name": "Read Booking",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {
+          "queryReplacement": "={{ $json.params }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "assistant-db-calcom",
+          "name": "Booking database (assistant, read-only)"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "out",
+      "name": "Answer",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "respondWith": "allIncomingItems",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "From the MCP server": {
+      "main": [
+        [
+          {
+            "node": "Build query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build query": {
+      "main": [
+        [
+          {
+            "node": "Read Booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Booking": {
+      "main": [
+        [
+          {
+            "node": "Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  },
+  "pinData": {}
+}

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>Conversations</title>
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <script src="/appearance.js"></script>
+  <link rel="stylesheet" href="/tokens.css">
+  <!-- The workspace's brand (People > Branding); empty until one is set. -->
+  <link rel="stylesheet" href="/.oss-brand/tokens.css" id="brand-css">
+  <link rel="stylesheet" href="/notetaker.css">
+  <link rel="stylesheet" href="/conversations.css">
+  <!-- Skip links, landmarks and keys, as in the apps. -->
+  <script src="/.oss/a11y.js" data-launcher="self" async></script>
+</head>
+<body>
+  <!-- Conversations: the Meetings tab (Send notetaker, now and coming up,
+       the meetings table), the Calls tab (the calls table) and the Playbook
+       tab (the phone's coaching playbook). Each tab shows for people with
+       its app. /phone.html opens it on Calls. Setup is on
+       notetaker-settings.html; one meeting or call is notetaker-meeting.html.
+       Data: /notetaker/*. -->
+  <main class="home conv">
+    <div class="topbar">
+      <h1>Conversations</h1>
+      <div class="ctabs" role="tablist" aria-label="Conversations">
+        <button type="button" role="tab" id="tabMeetings" aria-controls="meetingsPanel" aria-selected="false" hidden>Meetings</button>
+        <button type="button" role="tab" id="tabCalls" aria-controls="callsPanel" aria-selected="false" hidden>Calls</button>
+        <button type="button" role="tab" id="tabPlaybook" aria-controls="playbookPanel" aria-selected="false" hidden>Playbook</button>
+      </div>
+      <span class="grow"></span>
+      <button type="button" class="primary big" id="sendToggle" aria-expanded="false" aria-controls="send" hidden>+ Send notetaker</button>
+      <a class="iconbtn" id="settingsLink" href="/notetaker-settings.html" aria-label="Notetaker settings" title="Settings" hidden>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </a>
+    </div>
+
+    <p class="notice" id="notice" role="status" aria-live="polite" hidden></p>
+
+    <section id="meetingsPanel" role="tabpanel" aria-labelledby="tabMeetings" hidden>
+      <form class="card sendpanel" id="send" hidden>
+        <label class="field">Meeting link
+          <input type="url" id="meetingUrl" required placeholder="Paste the meeting link" autocomplete="off">
+        </label>
+        <div class="field picker" id="picker" hidden>
+          <label for="contactQ">With <small>optional · files it on their CRM record</small></label>
+          <div class="chosen" id="chosen" hidden>
+            <span class="pill ok" id="chosenName"></span>
+            <button type="button" class="link" id="clearContact">Change</button>
+          </div>
+          <div class="combo" id="combo">
+            <input type="search" id="contactQ" placeholder="Search the CRM" autocomplete="off"
+                   role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="contactList">
+            <ul id="contactList" role="listbox" hidden></ul>
+          </div>
+        </div>
+        <button type="submit" class="primary big" id="sendBtn">Send</button>
+        <p class="muted small tips" id="tips">Join the meeting first. <a href="/notetaker-settings.html">How it works</a></p>
+      </form>
+
+      <section id="now" class="now" aria-labelledby="nowTitle" hidden>
+        <h2 class="month" id="nowTitle">Now and coming up</h2>
+        <ul id="nowList" class="nowlist"></ul>
+      </section>
+
+      <div id="meetingsTable"></div>
+    </section>
+
+    <section id="callsPanel" role="tabpanel" aria-labelledby="tabCalls" hidden>
+      <div id="callsTable"></div>
+    </section>
+
+    <section id="playbookPanel" role="tabpanel" aria-labelledby="tabPlaybook" hidden>
+      <div class="card col" id="pbCard">
+        <h2 id="pbTitle">Coaching playbook</h2>
+        <p class="muted small" id="pbNote"></p>
+        <label class="sr" for="playbook">Playbook</label>
+        <textarea id="playbook" rows="20" maxlength="16000"></textarea>
+        <div class="row end" id="pbActions">
+          <button type="button" id="pbReset">Use the default</button>
+          <button type="button" class="primary" id="pbSave">Save</button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script src="/notetaker-common.js"></script>
+  <script src="/conversations-table.js"></script>
+  <script src="/notetaker.js"></script>
+</body>
+</html>

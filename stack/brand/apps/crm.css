@@ -1,0 +1,78 @@
+/* CRM (Twenty v2.59): its accent scale (Radix-style, 1 = lightest), on-accent
+   text, font and corners. Twenty switches with .light/.dark on <html>, and
+   defines these inside @layer twenty-ui, which an unlayered rule beats.
+   Only the accent: its "blue" tag colours stay blue. */
+:root.light {
+  --t-accent-accent1: color-mix(in srgb, var(--oss-light-primary) 3%, #fff);
+  --t-accent-accent2: color-mix(in srgb, var(--oss-light-primary) 6%, #fff);
+  --t-accent-accent3: color-mix(in srgb, var(--oss-light-primary) 11%, #fff);
+  --t-accent-accent4: color-mix(in srgb, var(--oss-light-primary) 17%, #fff);
+  --t-accent-accent5: color-mix(in srgb, var(--oss-light-primary) 24%, #fff);
+  --t-accent-accent6: color-mix(in srgb, var(--oss-light-primary) 33%, #fff);
+  --t-accent-accent7: color-mix(in srgb, var(--oss-light-primary) 45%, #fff);
+  --t-accent-accent8: color-mix(in srgb, var(--oss-light-primary) 60%, #fff);
+  --t-accent-accent9: var(--oss-light-primary);
+  --t-accent-accent10: var(--oss-light-primary-hover);
+  --t-accent-accent11: var(--oss-light-link);
+  --t-accent-accent12: color-mix(in srgb, var(--oss-light-link) 70%, #000);
+  --t-accent-accent3570: color-mix(in srgb, var(--oss-light-primary) 60%, #fff);
+  --t-accent-accent4060: color-mix(in srgb, var(--oss-light-primary) 60%, #fff);
+  --t-accent-primary: var(--t-accent-accent5);
+  --t-accent-secondary: var(--t-accent-accent5);
+  --t-accent-tertiary: var(--t-accent-accent3);
+  --t-accent-quaternary: var(--t-accent-accent2);
+  --t-font-color-on-accent: var(--oss-light-on-primary);
+}
+:root.dark {
+  --t-accent-accent1: color-mix(in srgb, var(--oss-dark-primary) 6%, #171717);
+  --t-accent-accent2: color-mix(in srgb, var(--oss-dark-primary) 10%, #171717);
+  --t-accent-accent3: color-mix(in srgb, var(--oss-dark-primary) 18%, #171717);
+  --t-accent-accent4: color-mix(in srgb, var(--oss-dark-primary) 26%, #171717);
+  --t-accent-accent5: color-mix(in srgb, var(--oss-dark-primary) 34%, #171717);
+  --t-accent-accent6: color-mix(in srgb, var(--oss-dark-primary) 44%, #171717);
+  --t-accent-accent7: color-mix(in srgb, var(--oss-dark-primary) 56%, #171717);
+  --t-accent-accent8: color-mix(in srgb, var(--oss-dark-primary) 70%, #171717);
+  --t-accent-accent9: var(--oss-dark-primary);
+  --t-accent-accent10: var(--oss-dark-primary-hover);
+  --t-accent-accent11: var(--oss-dark-link);
+  --t-accent-accent12: color-mix(in srgb, var(--oss-dark-link) 70%, #fff);
+  --t-accent-accent3570: color-mix(in srgb, var(--oss-dark-primary) 70%, #171717);
+  --t-accent-accent4060: color-mix(in srgb, var(--oss-dark-primary) 70%, #171717);
+  --t-accent-primary: var(--t-accent-accent5);
+  --t-accent-secondary: var(--t-accent-accent5);
+  --t-accent-tertiary: var(--t-accent-accent3);
+  --t-accent-quaternary: var(--t-accent-accent2);
+  --t-font-color-on-accent: var(--oss-dark-on-primary);
+}
+:root {
+  --t-font-family: var(--oss-font);
+  --t-border-radius-xs: calc(var(--oss-radius-sm) / 3);
+  --t-border-radius-sm: calc(var(--oss-radius-sm) / 2);
+  --t-border-radius-sm-round: calc(var(--oss-radius-sm) / 2);
+  --t-border-radius-md: calc(var(--oss-radius) / 2);
+  --t-border-radius-md-round: calc(var(--oss-radius) / 2);
+  --t-border-radius-lg: calc(var(--oss-radius-lg) / 3);
+  --t-border-radius-lg-round: calc(var(--oss-radius-lg) / 3);
+  --t-border-radius-xl: calc(var(--oss-radius-lg) / 3);
+  --t-border-radius-xxl: calc(var(--oss-radius-lg) / 3);
+}
+/* Twenty's newer components use plain --t-color-blue as their accent:
+   buttons, ticked checkboxes, focus rings, selected items, the editor.
+   It's the brand everywhere, except where it
+   really means blue: tags and banners people set to blue keep Twenty's
+   own blue (#3e63dd in both modes). Solid accent buttons and ticked
+   checkboxes get the brand's button text. */
+:root.light { --t-color-blue: var(--oss-light-primary); }
+:root.dark { --t-color-blue: var(--oss-dark-primary); }
+:root [class*="_blue_"], :root [data-color="blue"] { --t-color-blue: #3e63dd; }
+:root.light button[data-color="accent"]:not([data-variant="solid"]) { --t-color-blue: var(--oss-light-link); }
+:root.dark button[data-color="accent"]:not([data-variant="solid"]) { --t-color-blue: var(--oss-dark-link); }
+/* Solid accent buttons ("Create") take their hover and pressed colours from
+   --tw-button-hover and -active (Twenty's blue10 and blue12): the brand's
+   hover shade, and a darker one when pressed. */
+:root.light button[data-color="accent"][data-variant="solid"] { --tw-button-hover: var(--oss-light-primary-hover); --tw-button-active: color-mix(in srgb, var(--oss-light-primary-hover) 85%, #000); }
+:root.dark button[data-color="accent"][data-variant="solid"] { --tw-button-hover: var(--oss-dark-primary-hover); --tw-button-active: color-mix(in srgb, var(--oss-dark-primary-hover) 85%, #000); }
+:root.light button[data-color="accent"][data-variant="solid"], :root.light [data-checked] > [class*="_control_"] { color: var(--oss-light-on-primary) !important; }
+:root.dark button[data-color="accent"][data-variant="solid"], :root.dark [data-checked] > [class*="_control_"] { color: var(--oss-dark-on-primary) !important; }
+/* Its body names Inter directly, not --t-font-family. */
+html body { font-family: var(--oss-font); }

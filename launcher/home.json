@@ -1,0 +1,106 @@
+{
+  "_comment": "Launcher home page content. Admins edit this file on the server; the launcher picks up changes on the next visit. actions: the catalogue people choose their quick actions from (only actions for apps they can use are offered). defaults: what a person sees before they customize (clocks and weather: places like {\"name\": \"London\", \"region\": \"England\", \"lat\": 51.51, \"lon\": -0.13, \"tz\": \"Europe/London\"}; no clocks = one in the browser's own time zone, no weather = none until the person picks a place). Announcements are posted by admins from the home page itself (stored on the server).",
+  "actions": [
+    {
+      "id": "new-invoice",
+      "app": "invoice",
+      "label": "New invoice",
+      "path": "/invoices/create",
+      "icon": "invoice"
+    },
+    {
+      "id": "new-quote",
+      "app": "invoice",
+      "label": "New quote",
+      "path": "/quotes/create",
+      "icon": "quote"
+    },
+    {
+      "id": "new-client",
+      "app": "invoice",
+      "label": "New client",
+      "path": "/clients/create",
+      "icon": "client"
+    },
+    {
+      "id": "contacts",
+      "app": "crm",
+      "label": "Contacts",
+      "path": "/objects/people",
+      "icon": "contact"
+    },
+    {
+      "id": "companies",
+      "app": "crm",
+      "label": "Companies",
+      "path": "/objects/companies",
+      "icon": "building"
+    },
+    {
+      "id": "deals",
+      "app": "crm",
+      "label": "Deals",
+      "path": "/objects/opportunities",
+      "icon": "deal"
+    },
+    {
+      "id": "send-for-signature",
+      "app": "sign",
+      "label": "Send for signature",
+      "path": "/documents",
+      "icon": "sign"
+    },
+    {
+      "id": "booking-links",
+      "app": "booking",
+      "label": "Booking links",
+      "path": "/event-types",
+      "icon": "calendar"
+    },
+    {
+      "id": "upcoming-bookings",
+      "app": "booking",
+      "label": "Upcoming bookings",
+      "path": "/bookings/upcoming",
+      "icon": "clock"
+    },
+    {
+      "id": "campaigns",
+      "app": "marketing",
+      "label": "Email campaigns",
+      "path": "/s/campaigns",
+      "icon": "mail"
+    },
+    {
+      "id": "projects",
+      "app": "pm",
+      "label": "Projects",
+      "path": "/",
+      "icon": "check"
+    },
+    {
+      "id": "passwords",
+      "app": "vault",
+      "label": "Passwords",
+      "path": "/",
+      "icon": "lock"
+    },
+    {
+      "id": "messages",
+      "app": "chat",
+      "label": "Messages",
+      "path": "",
+      "icon": "chat"
+    }
+  ],
+  "defaults": {
+    "clocks": [],
+    "weather": [],
+    "actions": [
+      "new-invoice",
+      "contacts",
+      "send-for-signature",
+      "booking-links"
+    ]
+  }
+}

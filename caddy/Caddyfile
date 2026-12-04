@@ -1,0 +1,1411 @@
+# ---------------------------------------------------------------------------
+# Caddy for ONE workspace (tenant). It sits behind the front door (edge/),
+# which owns ports 80/443, terminates TLS (one wildcard certificate per
+# workspace) and forwards this workspace's hostnames here over plain HTTP on
+# the workspace's Docker network. All hostnames come from env (see .env /
+# stack/infra.yaml). Sites for apps whose profile is off still load; their
+# upstream just fails with 502.
+#
+# Access model per app:
+#   gate   = Authentik forward-auth in front of the whole host (minus listed
+#            public paths). The app's own login still applies behind it.
+#   staff  = forward-auth only on staff-only paths; public paths stay open.
+#   app    = app login only.
+#   tailnet= the visitor's address ({client_ip}) must be in ADMIN_ALLOW_CIDRS.
+#            Admins use the same public names as everyone: the server offers
+#            its own public addresses to the tailnet as routes, so an admin's
+#            device arrives with its tailnet address (scripts/admin-route.sh).
+#            No /etc/hosts entries.
+# ---------------------------------------------------------------------------
+{
+	# TLS and HTTP/3 are the front door's job; this Caddy speaks plain HTTP.
+	auto_https off
+	servers {
+		# Trusts X-Forwarded-For from private Docker addresses (the front door
+		# and the workspace's own containers), so {client_ip} is the visitor's
+		# address. The front door trusts no one, so a visitor can't forge it.
+		trusted_proxies static private_ranges
+		client_ip_headers X-Forwarded-For
+	}
+}
+
+# --- snippets -----------------------------------------------------------------
+
+# While launcher-photos restarts, waits up to 10 s for it rather than
+# answering 502. Caddy retries only when it couldn't connect, so a save is
+# never applied twice.
+(launcher_restart) {
+	lb_try_duration 10s
+	lb_try_interval 250ms
+}
+
+(common) {
+	encode zstd gzip
+	# Identity headers are only ever set by forward_auth below. Strips any a
+	# client sends, on every path. Named one by one, so Authentik's own
+	# X-authentik-CSRF header still passes.
+	request_header -X-Authentik-Username
+	request_header -X-Authentik-Groups
+	request_header -X-Authentik-Email
+	request_header -X-Authentik-Name
+	request_header -X-Authentik-Uid
+	request_header -X-Authentik-Jwt
+	request_header -X-Authentik-Meta-*
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	# Lets only the workspace's launcher (APPS_HOST) and SHELL_HOST frame these
+	# pages: drops X-Frame-Options, rewrites any frame-ancestors the app sends,
+	# and adds one for apps that send none. Deferred so it applies to upstream
+	# responses. {vars.frame_also} adds more origins (Cal.com's public booking
+	# pages set it); unset, it's empty.
+	header {
+		-X-Frame-Options
+		Content-Security-Policy "frame-ancestors[^;]*" "frame-ancestors 'self' https://{$APPS_HOST} https://{$SHELL_HOST}{vars.frame_also}"
+		+Content-Security-Policy "frame-ancestors 'self' https://{$APPS_HOST} https://{$SHELL_HOST}{vars.frame_also}"
+		defer
+	}
+	log
+	# While caddy/updating/<host> exists, an upstream that's down answers
+	# 503 with an "Updating" page (scripts/upgrade-workspace.sh).
+	handle_errors 502 503 504 {
+		@updating file {
+			root /etc/caddy/updating
+			try_files /{host}
+		}
+		handle @updating {
+			header Content-Type "text/html; charset=utf-8"
+			header Retry-After 120
+			header Cache-Control no-store
+			respond <<HTML
+				<!doctype html>
+				<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+				<meta http-equiv="refresh" content="30"><title>Updating</title>
+				<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:#f6f7f9;color:#1f2933}
+				@media (prefers-color-scheme:dark){body{background:#111418;color:#e4e7eb}}main{max-width:28rem;padding:2rem;text-align:center}h1{font-size:1.4rem;margin:0 0 .5rem}</style>
+				</head><body><main><h1>Updating, back in a few minutes</h1><p>This page reloads by itself.</p></main></body></html>
+				HTML 503
+		}
+	}
+}
+
+# For apps whose host may be on another site than the launcher (e.g.
+# sign.acme.example): rewrites every cookie they set (including Authentik's
+# single-host sign-in cookie) as a partitioned cookie (CHIPS: SameSite=None;
+# Secure; Partitioned), so sign-ins hold inside the launcher's frame.
+# Chrome, Edge, Firefox, Safari 26.2+.
+(partitioned) {
+	header {
+		Set-Cookie "(?i);\s*(samesite=[a-z]+|partitioned|secure)\b" ""
+		Set-Cookie "^(.+)$" "$1; Secure; SameSite=None; Partitioned"
+		defer
+	}
+}
+
+# Inside a frame, a redirect to the sign-in server becomes a page that
+# navigates there itself (a new request, not a redirect of this one).
+(auth_hop) {
+	@auth_hop_frame header Sec-Fetch-Dest iframe
+	intercept @auth_hop_frame {
+		@auth_hop_to {
+			status 3xx
+			header Location https://{$AUTH_HOST}/*
+		}
+		handle_response @auth_hop_to {
+			@auth_hop_unsafe vars_regexp {resp.header.Location} `["<>\\\s]`
+			route {
+				redir @auth_hop_unsafe {resp.header.Location} 302
+				header -Location
+				header -Content-Length
+				header Content-Type "text/html; charset=utf-8"
+				header Cache-Control "no-store"
+				respond `<!doctype html><meta http-equiv="refresh" content="0;url={resp.header.Location}">` 200
+			}
+		}
+	}
+}
+
+# Authentik forward-auth (embedded outpost, domain-level proxy provider).
+# Use inside a `route` so the outpost callback is proxied before the check.
+(authentik) {
+	reverse_proxy /outpost.goauthentik.io/* authentik-server:9000
+	forward_auth authentik-server:9000 {
+		uri /outpost.goauthentik.io/auth/caddy
+		copy_headers X-Authentik-Username X-Authentik-Groups X-Authentik-Email X-Authentik-Name X-Authentik-Uid
+		trusted_proxies private_ranges
+	}
+}
+
+# Per-person app access for apps behind the shared forward-auth provider
+# (Twenty, Plane). Use right after `import authentik`, inside the same
+# `route`: Authentik has then set X-Authentik-Groups ("a|b|c"). Only members
+# of app-<app> or app-<app>-admin, or the workspace's admins, get through;
+# their app account is left as it is.
+(app_access) {
+	@no_access_{args[0]} not header_regexp X-Authentik-Groups `(^|\|)(app-{args[0]}|app-{args[0]}-admin|admins)(\||$)`
+	respond @no_access_{args[0]} "You don't have access to this app. Ask your workspace admin to add you." 403
+}
+
+# Mark an app's pages for where.js: the front door then adds
+# the script that tells the launcher which page of the app is open, on HTML
+# pages loaded into the launcher's frame only. Use on app hosts after their
+# sign-in gate, never on Authentik or the launcher.
+(where) {
+	header X-Oss-Where 1
+	header X-Oss-Brand 1
+	header X-Oss-Look 1
+}
+# The same for an app with a nonce-based script-src ('strict-dynamic'): the
+# front door adds a hashed loader instead of plain script tags.
+(where-strict) {
+	header X-Oss-Where strict
+	header X-Oss-Brand 1
+	header X-Oss-Look strict
+}
+
+# The workspace's brand, on every host: `import brand <app>`.
+# Written by People > Branding (stack/launcher/branding.cgi) to
+# launcher_data/brand/, served here as /.oss-brand/tokens.css, brand.json,
+# logo.* and icon.*, plus /.oss-brand/app.css, the app's own mapping sheet. Public:
+# sign-in pages and apps opened in their own tab load these too.
+# Read-only; only those file names. Before
+# anything is set, tokens.css is an empty stylesheet (the defaults apply).
+# An SVG logo is sandboxed, so opening it directly can't run anything.
+(brand) {
+	import look {args[0]}
+	# This app's sheet: maps its own colour, font and corner variables to
+	# the brand's (stack/brand/apps/<app>.css, in git). Empty until a brand
+	# is saved; the app then keeps its own look.
+	handle /.oss-brand/app.css {
+		root * /srv/brand-apps
+		header X-Content-Type-Options nosniff
+		header Cache-Control "no-cache"
+		header Content-Type "text/css; charset=utf-8"
+		@nobrand not file {
+			root /srv/launcher-data/brand
+			try_files /tokens.css
+		}
+		respond @nobrand "/* No brand set: the app keeps its own look. */" 200
+		@none not file /{args[0]}.css
+		respond @none "/* No sheet for this app. */" 200
+		rewrite * /{args[0]}.css
+		file_server
+	}
+	handle_path /.oss-brand/* {
+		root * /srv/launcher-data/brand
+		header X-Content-Type-Options nosniff
+		header Cache-Control "no-cache"
+		header Cross-Origin-Resource-Policy cross-origin
+		@svg path *.svg
+		header @svg Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+		@unknown not path /tokens.css /brand.json /logo.png /logo.webp /logo.svg /icon.png /icon.webp /icon.svg
+		respond @unknown 404
+		@unset {
+			path /tokens.css
+			not file
+		}
+		header @unset Content-Type "text/css; charset=utf-8"
+		respond @unset "/* No brand set yet: tokens.css defaults apply. */" 200
+		file_server
+	}
+}
+
+# The person's Appearance in an app's pages:
+# /.oss-brand/look.js, stack/brand/look/look.js with this app's id filled in
+# (`import look <app>`; every `brand` host has it). The front door adds it to
+# pages marked X-Oss-Look: 1 for a plain script tag (`where` sets it, and the
+# sign-in pages below), strict for a hashed loader (`where-strict`). Templates fill
+# in only {{placeholder "http.vars.oss_app"}} and
+# {{placeholder "http.vars.oss_look_ask"}}; the file has no other braces
+# pairs, so nothing else changes.
+(look) {
+	handle /.oss-brand/look.js {
+		root * /srv/brand-look
+		vars oss_app {args[0]}
+		header X-Content-Type-Options nosniff
+		header Cache-Control "no-cache"
+		rewrite * /look.js
+		templates {
+			mime text/javascript application/javascript
+		}
+		file_server
+	}
+}
+
+# The person's Appearance for look.js on an app host outside the workspace's
+# domain, where the oss_appearance cookie isn't sent: GET
+# /.oss-brand/appearance answers {mode, at} for whoever is signed in to the
+# app (stack/launcher/appearance-app.cgi), and look.js asks it
+# (oss_look_ask). `import look_ask <app>`; the script knows helpdesk, sign and status.
+(look_ask) {
+	vars oss_look_ask 1
+	handle /.oss-brand/appearance {
+		rewrite * /cgi-bin/appearance-app/{args[0]}
+		reverse_proxy launcher-photos:8080 {
+			header_up X-Launcher-Key {$LAUNCHER_API_KEY}
+			header_up -Authorization
+		}
+	}
+}
+
+# One sign-in: a visitor who opens any page of the app while
+# signed out of it goes straight into single sign-on and comes back to that
+# page, so the app's own sign-in page (and its "GitLab" button) is never
+# shown. Only page loads (Sec-Fetch-Mode: navigate) are checked, never API
+# calls or files, and never the app's own sign-in and callback paths.
+#
+# It asks the app itself (a "who am I" call with the visitor's cookies)
+# whether the visitor is signed in. Page loads are always revalidated, so a
+# cached page still reaches this check.
+# A 60-second cookie stops a loop if single sign-on fails (the app's own
+# sign-in page then shows, with its error). ?local=1 skips it (break-glass).
+# The page is carried over only if its path is plain (Caddy can't URL-encode
+# it); otherwise the app opens at its start page.
+# Args: matcher name, app upstream, "who am I" path, sign-in URL, the
+# sign-in URL's return-path parameter, paths never checked.
+(sso_probe) {
+	@{args[0]}_page {
+		header Sec-Fetch-Mode navigate
+		not path {args[5:]}
+	}
+	header @{args[0]}_page >Cache-Control "no-cache"
+	@{args[0]} {
+		header Sec-Fetch-Mode navigate
+		not path {args[5:]}
+		not header Cookie *oss_sso_try=1*
+		not query local=1
+	}
+	forward_auth @{args[0]} {args[1]} {
+		uri {args[2]}
+		# Mattermost reads its cookie only on requests marked as XHR, Twenty
+		# only on requests with its opt-in header.
+		header_up X-Requested-With XMLHttpRequest
+		header_up X-Twenty-Session-Cookie 1
+		@{args[0]}_out status 401 403
+		handle_response @{args[0]}_out {
+			header Set-Cookie "oss_sso_try=1; Path=/; Max-Age=60; Secure; HttpOnly; SameSite=Lax"
+			@{args[0]}_plain path_regexp ^/[A-Za-z0-9/_.~-]*$
+			redir @{args[0]}_plain {args[3]}?{args[4]}={path} 302
+			redir * {args[3]} 302
+		}
+	}
+}
+
+# Health probe used by the launcher: proxy to <upstream> as <public host>
+# and collapse any non-5xx answer into "up".
+(probe) {
+	reverse_proxy {args[0]} {
+		header_up Host {args[1]}
+		@alive status 2xx 3xx 4xx
+		handle_response @alive {
+			respond "up" 200
+		}
+	}
+}
+
+# Calls the server makes to outside services on the launcher's behalf (photos,
+# weather). Send nothing that identifies the person: no client IP, cookies,
+# referrer or Authentik identity headers, and a generic user agent.
+(outbound) {
+	header_up Host {upstream_hostport}
+	header_up -Cookie
+	header_up -Authorization
+	header_up -Referer
+	header_up -Origin
+	header_up -X-Forwarded-For
+	header_up -X-Forwarded-Proto
+	header_up -X-Forwarded-Host
+	header_up -X-Authentik-Username
+	header_up -X-Authentik-Groups
+	header_up -X-Authentik-Email
+	header_up -X-Authentik-Name
+	header_up -X-Authentik-Uid
+	header_up User-Agent "oss-stack-launcher"
+	header_down -Set-Cookie
+}
+
+# --- core ---------------------------------------------------------------------
+
+# Authentik. Admin UI tailnet-only.
+http://{$AUTH_HOST} {
+	import common
+	# Appearance: the sign-in pages follow the person's choice
+	# once they've made one on this device (look.js, added by the front door).
+	import look auth
+	@auth_page path /if/flow/*
+	header @auth_page X-Oss-Look 1
+	@admin_outside {
+		path /if/admin /if/admin/*
+		not client_ip {$ADMIN_ALLOW_CIDRS}
+	}
+	respond @admin_outside "Forbidden" 403
+	# Sends the forward-auth gates' sign-out (end-session) straight to the
+	# sign-out flow.
+	@gate_end_session path_regexp ^/application/o/oss-stack(-[a-z]+)?/end-session/$
+	redir @gate_end_session /if/flow/default-invalidation-flow/ 302
+	# Sends Authentik's CSRF cookie as SameSite=None, like its session cookie.
+	header {
+		Set-Cookie "^(authentik_csrf=[^;]*)(.*?);\s*[Ss]ame[Ss]ite=[A-Za-z]+(.*)$" "$1$2; SameSite=None$3"
+		defer
+	}
+	# GitLab facade for Chat and Projects (sso-bridge).
+	handle /sso-bridge/* {
+		reverse_proxy sso-bridge:8080
+	}
+	reverse_proxy authentik-server:9000
+}
+
+# Launcher PWA. gate. /me.json, /config.json and /health/* are served by Caddy.
+http://{$APPS_HOST} {
+	import common
+	import brand launcher
+	# Notifications: forget a device. Outside the sign-in gate: the hub calls
+	# it when someone removes this workspace, signed in or not, and the
+	# device's own secret is the proof. (`handle` runs before `route`.)
+	handle /push/forget {
+		header Cache-Control "no-store"
+		reverse_proxy notify:8080 {
+			header_up X-Launcher-Key {$LAUNCHER_API_KEY}
+		}
+	}
+	# Notetaker → this workspace's CRM. The platform's
+	# notetaker gateway calls here with this workspace's key (no person signed
+	# in), to look up contacts, add a booking's guest who isn't in the CRM yet,
+	# file a note when a recorded meeting or phone call ends, delete that note
+	# when its meeting is deleted, and add a call-back task for a voicemail or
+	# missed call (looking up the seller's CRM member). Only those calls, and only
+	# with the key; Caddy adds the Twenty API
+	# key, which never leaves this workspace.
+	@notetaker_crm {
+		expression `{http.request.header.X-Notetaker-Key} == "{$NOTETAKER_KEY}" && size("{$NOTETAKER_KEY}") == 64 && ((method("GET") && path("/.notetaker/twenty/rest/people", "/.notetaker/twenty/rest/companies", "/.notetaker/twenty/rest/workspaceMembers")) || (method("POST") && path("/.notetaker/twenty/rest/people", "/.notetaker/twenty/rest/notes", "/.notetaker/twenty/rest/noteTargets", "/.notetaker/twenty/rest/tasks", "/.notetaker/twenty/rest/taskTargets")) || (method("DELETE") && path_regexp('^/[.]notetaker/twenty/rest/notes/[0-9a-f]+(-[0-9a-f]+)+$')))`
+	}
+	handle @notetaker_crm {
+		uri strip_prefix /.notetaker/twenty
+		reverse_proxy twenty-server:3000 {
+			header_up Host {$CRM_HOST}
+			header_up Authorization "Bearer {$TWENTY_API_KEY}"
+			header_up -X-Notetaker-Key
+			header_up -Cookie
+		}
+	}
+	handle /.notetaker/* {
+		respond 404
+	}
+	# Notetaker share links: the owner of a recorded meeting
+	# can let people outside the workspace watch it. Outside the sign-in gate,
+	# so only these: the share page and the three files it loads, and the
+	# gateway's share calls, which get this workspace's key but never a person
+	# (X-Notetaker-Share marks them; the gateway then refuses any person
+	# call). The link's token is the proof; the gateway checks it. It sits
+	# after the # in the link, so it never reaches this log or a Referer.
+	@notetaker_share_page path /notetaker-share.html /notetaker-share.js /notetaker-common.js /notetaker.css
+	handle @notetaker_share_page {
+		root * /srv/launcher
+		header Cache-Control "no-cache"
+		header X-Robots-Tag "noindex, nofollow"
+		header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		# Same isolation as the notetaker's own public pages (edge-sync.sh).
+		header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		header Cross-Origin-Opener-Policy "same-origin"
+		header Cross-Origin-Resource-Policy "same-origin"
+		header Cross-Origin-Embedder-Policy "require-corp"
+		header Referrer-Policy "no-referrer"
+		file_server
+	}
+	@notetaker_share_api path_regexp share ^/notetaker-share/(open|code|verify|meeting|video|thumb)$
+	handle @notetaker_share_api {
+		header Cache-Control "no-store"
+		header X-Robots-Tag "noindex, nofollow"
+		rewrite * /gw/share/{re.share.1}?{query}
+		reverse_proxy https://{$NOTETAKER_HOST:notetaker.invalid} {
+			header_up X-Notetaker-Workspace {$WORKSPACE_ID}
+			header_up X-Notetaker-Key {$NOTETAKER_KEY}
+			header_up X-Notetaker-Share 1
+			header_up X-Viewer-Ip {client_ip}
+			header_up -X-Person-Email
+			header_up -X-Person-Name
+			header_up -X-Person-Groups
+			header_up -Cookie
+			header_up -X-Authentik-*
+			header_up -X-Forwarded-For
+		}
+	}
+	handle /notetaker-share/* {
+		respond 404
+	}
+	route {
+		import authentik
+
+		# Identity + stack config for the launcher, rendered from headers/env.
+		# Templates live outside the web root so they can't be fetched raw.
+		handle /me.json {
+			root * /srv/launcher/_meta
+			header Cache-Control "no-store"
+			templates {
+				mime application/json
+			}
+			file_server
+		}
+		handle /config.json {
+			root * /srv/launcher/_meta
+			header Cache-Control "no-store"
+			templates {
+				mime application/json
+			}
+			file_server
+		}
+		handle /_meta/* {
+			respond 404
+		}
+
+		# Home page data fetched by the server, so staff browsers never talk to
+		# Unsplash or Open-Meteo directly (see the `outbound` snippet).
+		# Photo of the day: written monthly by launcher-photos (stack/launcher/).
+		handle /photos.json {
+			root * /srv/launcher-data
+			header Cache-Control "no-cache"
+			file_server
+		}
+		# Own photo theme (one new search per person per day). The person's
+		# Authentik uid comes from forward-auth and goes into the path, so the
+		# browser can't act as someone else; anything it sent is replaced.
+		handle /photos/custom {
+			rewrite * /cgi-bin/custom/{http.request.header.X-Authentik-Uid}?{query}
+			reverse_proxy launcher-photos:8080 {
+				header_up X-Launcher-Key {$LAUNCHER_API_KEY}
+				import launcher_restart
+			}
+		}
+		handle /photos/* {
+			respond 404
+		}
+		# Announcements: everyone reads, admins post and delete (checked by the
+		# script from the forward-auth groups header).
+		handle /announcements {
+			rewrite * /cgi-bin/announcements
+			reverse_proxy launcher-photos:8080 {
+				header_up X-Launcher-Key {$LAUNCHER_API_KEY}
+				import launcher_restart
+			}
+		}
+		# Celebrations: everyone reads and presses; the Authentik uid from
+		# forward-auth goes into the path.
+		handle /celebrate {
+			header Cache-Control "no-store"
+			rewrite * /cgi-bin/celebrate/{http.request.header.X-Authentik-Uid}?{query}
+			reverse_proxy launcher-photos:8080 {
+				header_up X-Launcher-Key {$LAUNCHER_API_KEY}
+				import launcher_restart
+			}
+		}
+		# Calendar: the signed-in person's own Booking meetings (host email from
+		# the forward-auth headers).
+		handle /meetings {
+			header Cache-Control "no-store"
+			rewrite * /cgi-bin/meetings
+			reverse_proxy launcher-photos:8080 {
+				header_up X-Launcher-Key {$LAUNCHER_API_KEY}
+				import launcher_restart
+			}
+		}
+		# The person's own calendar feeds (iCal addresses) and their events. The
+		# Authentik uid from forward-auth goes into the path.
+		handle /calendars {
+			header Cache-Control "no-store"
+			rewrite * /cgi-bin/calendars/{http.request.header.X-Authentik-Uid}?{query}
+			reverse_proxy launcher-photos:8080 {
+				header_up X-Launcher-Key {$LAUNCHER_API_KEY}
+				import launcher_restart
+			}
+		}
+		# Notifications: register this browser's push
+		# subscription for the signed-in person, and read their unread count.
+		# The person comes from the forward-auth headers above. notify's
+		# Mattermost and /notify endpoints are never routed here.
+		handle /push/subscribe {
+			header Cache-Control "no-store"
+			reverse_proxy notify:8080 {
+				header_up X-Launcher-Key {$LAUNCHER_API_KEY}
+			}
+		}
+		handle /push/state {
+			header Cache-Control "no-store"
+			reverse_proxy notify:8080 {
+				header_up X-Launcher-Key {$LAUNCHER_API_KEY}
+			}
+		}
+		# The Help desk badge: the signed-in person's open tickets (theirs
+		# plus unassigned), counted by notify through Libredesk's API.
+		handle /push/helpdesk {
+			header Cache-Control "no-store"
+			reverse_proxy notify:8080 {
+				header_up X-Launcher-Key {$LAUNCHER_API_KEY}
+			}
+		}
+		handle /push/* {
+			respond 404
+		}
+		# The signed-in person's joining links for apps they're invited to
+		# (the launcher opens those instead of the app's home page).
+		handle /start {
+			rewrite * /cgi-bin/start
+			reverse_proxy launcher-photos:8080 {
+				header_up X-Launcher-Key {$LAUNCHER_API_KEY}
+				import launcher_restart
+			}
+		}
+		# People page (workspace admins): add and deactivate people and choose
+		# their apps. The script checks the admins group itself and talks to
+		# Authentik as svc-people (stack/launcher/people.cgi).
+		handle /people {
+			rewrite * /cgi-bin/people
+			reverse_proxy launcher-photos:8080 {
+				header_up X-Launcher-Key {$LAUNCHER_API_KEY}
+				import launcher_restart
+			}
+		}
+		# Sales setup tab on the People page (workspace admins). The assistant
+		# (mcp, assistant profile) keeps the setup and checks the admins group
+		# itself; without the assistant this answers 502.
+		handle /sales-setup {
+			header Cache-Control "no-store"
+			rewrite * /launcher/sales-setup
+			reverse_proxy mcp:8080 {
+				header_up X-Launcher-Key {$LAUNCHER_API_KEY}
+			}
+		}
+		# Appearance: the signed-in person's Auto, Light or
+		# Dark. Their Authentik uid goes into the path, as for /photos/custom,
+		# so nobody can read or set someone else's.
+		handle /appearance {
+			rewrite * /cgi-bin/appearance/{http.request.header.X-Authentik-Uid}
+			reverse_proxy launcher-photos:8080 {
+				header_up X-Launcher-Key {$LAUNCHER_API_KEY}
+			}
+		}
+		# App rail: the signed-in person's order, hidden apps and icon style,
+		# by Authentik uid in the path, as for /appearance.
+		handle /rail {
+			rewrite * /cgi-bin/rail/{http.request.header.X-Authentik-Uid}
+			reverse_proxy launcher-photos:8080 {
+				header_up X-Launcher-Key {$LAUNCHER_API_KEY}
+			}
+		}
+		# Branding: everyone reads it; workspace admins change
+		# it in People. The script checks the admins group itself.
+		handle /branding {
+			rewrite * /cgi-bin/branding
+			reverse_proxy launcher-photos:8080 {
+				header_up X-Launcher-Key {$LAUNCHER_API_KEY}
+				import launcher_restart
+			}
+		}
+		# Notetaker: the platform's shared meeting recorder.
+		# Caddy adds this workspace's key and the signed-in person (from the
+		# forward-auth above); the browser can set neither. Off (502) until
+		# NOTETAKER_HOST and NOTETAKER_KEY are in .env.
+		handle_path /notetaker/* {
+			header Cache-Control "no-store"
+			rewrite * /gw{uri}
+			reverse_proxy https://{$NOTETAKER_HOST:notetaker.invalid} {
+				header_up X-Notetaker-Workspace {$WORKSPACE_ID}
+				header_up X-Notetaker-Key {$NOTETAKER_KEY}
+				header_up X-Person-Email {http.request.header.X-Authentik-Email}
+				header_up X-Person-Name {http.request.header.X-Authentik-Name}
+				header_up X-Person-Groups {http.request.header.X-Authentik-Groups}
+				header_up -Cookie
+				header_up -X-Authentik-*
+				header_up -X-Forwarded-For
+			}
+		}
+		# Unsplash images (photo paths only), loaded through the server.
+		handle_path /unsplash/* {
+			@photo path_regexp ^/photo-[A-Za-z0-9_-]+$
+			handle @photo {
+				reverse_proxy https://images.unsplash.com {
+					import outbound
+				}
+			}
+			respond 404
+		}
+		# Weather and city search for the clock and weather tiles.
+		handle /weather/forecast {
+			rewrite * /v1/forecast?{query}
+			reverse_proxy https://api.open-meteo.com {
+				import outbound
+			}
+		}
+		handle /weather/geocode {
+			rewrite * /v1/search?{query}
+			reverse_proxy https://geocoding-api.open-meteo.com {
+				import outbound
+			}
+		}
+		handle /weather/* {
+			respond 404
+		}
+
+		# Same-origin health probes: no CORS, app internals stay hidden.
+		# Any upstream answer below 500 (including login redirects) becomes a
+		# plain 200 "up"; no answer or 5xx stays an error. The launcher never
+		# sees an app's redirects.
+		handle /health/* {
+			header Cache-Control "no-store"
+			handle /health/auth {
+				rewrite * /-/health/live/
+				import probe authentik-server:9000 {$AUTH_HOST}
+			}
+			handle /health/crm {
+				rewrite * /healthz
+				import probe twenty-server:3000 {$CRM_HOST}
+			}
+			handle /health/chat {
+				rewrite * /api/v4/system/ping
+				import probe mattermost:8065 {$CHAT_HOST}
+			}
+			handle /health/booking {
+				rewrite * /auth/login
+				import probe calcom:3000 {$BOOK_HOST}
+			}
+			handle /health/flows {
+				rewrite * /healthz
+				import probe n8n:5678 {$FLOWS_HOST}
+			}
+			handle /health/sign {
+				rewrite * /api/health
+				import probe documenso:3000 {$SIGN_HOST}
+			}
+			handle /health/invoice {
+				rewrite * /health
+				import probe invoiceninja-nginx:80 {$INVOICE_HOST}
+			}
+			handle /health/pm {
+				rewrite * /api/instances/
+				import probe plane-proxy:80 {$PM_HOST}
+			}
+			handle /health/marketing {
+				rewrite * /s/login
+				import probe mautic-web:80 {$MKT_HOST}
+			}
+			handle /health/vault {
+				rewrite * /alive
+				import probe vaultwarden:80 {$VAULT_HOST}
+			}
+			handle /health/status {
+				rewrite * /healthcheck
+				import probe status:3000 {$STATUS_HOST}
+			}
+			handle /health/helpdesk {
+				rewrite * /health
+				import probe helpdesk:9000 {$HELPDESK_HOST}
+			}
+			handle /health/social {
+				rewrite * /up
+				import probe social:80 {$SOCIAL_HOST}
+			}
+			handle /health/tables {
+				rewrite * /health
+				import probe teable:3000 {$TABLES_HOST}
+			}
+			handle /health/rooms {
+				rewrite * /healthz
+				import probe rooms:8080 {$ROOMS_HOST}
+			}
+			handle /health/links {
+				rewrite * /rest/health
+				import probe links:8080 {$LINKS_SHORT_HOST}
+			}
+			handle /health/assistant {
+				rewrite * /healthz
+				import probe mcp:8080 {$MCP_HOST}
+			}
+			handle /health/notetaker {
+				rewrite * /healthz
+				import probe https://{$NOTETAKER_HOST:notetaker.invalid} {$NOTETAKER_HOST:notetaker.invalid}
+			}
+			respond 404
+		}
+
+		handle {
+			root * /srv/launcher
+			# Always revalidate: a revalidation passes forward-auth, so a signed-out
+			# browser is sent to sign-in instead of shown a cached launcher. The
+			# service worker (when installed) covers offline use.
+			header Cache-Control "no-cache"
+			file_server
+		}
+	}
+}
+
+# --- apps ---------------------------------------------------------------------
+
+# Twenty CRM. gate, except Twenty's inbound webhooks (mail/calendar push).
+http://{$CRM_HOST}, http://*.{$CRM_HOST} {
+	import common
+	import brand crm
+	# /assets/* are Twenty's hashed front-end bundles (no data); they skip
+	# forward-auth. Pages and the API stay gated.
+	# /file-upload/* is a cross-origin PUT from <company>.crm to crm. with a
+	# signed token in the URL; its CORS preflight carries no cookie. Twenty
+	# itself returns 403 without a valid token.
+	@public path /webhooks/* /assets/* /file-upload/*
+	handle @public {
+		reverse_proxy twenty-server:3000
+	}
+	handle {
+		route {
+			import authentik
+			import app_access crm
+			import where
+			# Phone lines on (PHONE_ON yes): the front door adds its
+			# click-to-call script to these pages.
+			header X-Oss-Phone "{$PHONE_ON}"
+			# One sign-in: sso-bridge turns the person
+			# forward-auth just vouched for into Twenty's one-time login token.
+			# The key proves the call came through here.
+			handle /crm/sso {
+				reverse_proxy sso-bridge:8080 {
+					header_up X-Bridge-Key {$SSO_BRIDGE_KEY}
+				}
+			}
+			import sso_probe crm_sso twenty-server:3000 /rest/workspaceMembers?limit=1 /crm/sso to /crm/sso /verify /invite/* /reset-password/* /auth/* /oauth/* /authorize*
+			reverse_proxy twenty-server:3000
+		}
+	}
+}
+
+# Mattermost. app.
+http://{$CHAT_HOST} {
+	import common
+	import brand chat
+	import where
+	# One sign-in: Team Edition's GitLab login, through
+	# sso-bridge to Authentik.
+	route {
+		# The emoji sprite sheet as WebP, when chat-emoji has written it.
+		@chat_emoji {
+			path /static/files/*.png
+			file {
+				root /srv/chat-emoji
+				try_files /{http.request.uri.path.file}
+			}
+		}
+		handle @chat_emoji {
+			root * /srv/chat-emoji
+			rewrite * /{http.request.uri.path.file}
+			header Content-Type image/webp
+			header Cache-Control "max-age=31556926, public"
+			file_server
+		}
+		import sso_probe chat_sso mattermost:8065 /api/v4/users/me /oauth/gitlab/login redirect_to /oauth/* /signup/* /login/sso/* /reset_password* /do_verify_email* /should_verify_email* /api/* /plugins/* /static/*
+		# The client config through sso-bridge, which switches on the apps'
+		# GitLab sign-in button. Straight to Mattermost if the bridge is down.
+		reverse_proxy /api/v4/config/client sso-bridge:8080 mattermost:8065 {
+			lb_policy first
+			lb_try_duration 2s
+			fail_duration 30s
+		}
+		reverse_proxy mattermost:8065
+	}
+}
+
+# Cal.com. staff: booking pages live at arbitrary /<user>/<event> slugs, so
+# the staff app is gated by path.
+http://{$BOOK_HOST} {
+	import common
+	import brand booking
+	import partitioned
+	import auth_hop
+	# No camera, microphone, location, payment or USB for any page here; a
+	# browsing context of its own for every page, while OAuth sign-in windows
+	# still work; and no "X-Powered-By: authentik" from the sign-in gate.
+	# COEP and CORP are not set, so other sites can embed the booking pages.
+	header {
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin-allow-popups"
+		-X-Powered-By
+	}
+	# Sign-in callback of this host's own Authentik provider (it may be on a
+	# custom domain, outside the workspace's sign-in cookie).
+	handle /outpost.goauthentik.io/* {
+		reverse_proxy authentik-server:9000
+	}
+	# /api/auth/signup is Cal.com's sign-up API. /booking/sso is the bridge's
+	# sign-in.
+	@staff path /auth/* /event-types* /bookings* /availability* /settings* /apps* /workflows* /insights* /teams* /routing* /admin* /getting-started* /onboarding* /signup* /more* /upcoming* /apps/installed* /api/auth/signup /booking/sso
+	handle @staff {
+		route {
+			import authentik
+			import where
+			# One sign-in: sso-bridge signs the person
+			# forward-auth just vouched for in through Cal.com's own login.
+			handle /booking/sso {
+				reverse_proxy sso-bridge:8080 {
+					header_up X-Bridge-Key {$SSO_BRIDGE_KEY}
+				}
+			}
+			import sso_probe book_sso calcom:3000 /api/trpc/me/get /booking/sso to /booking/sso /auth/error* /auth/logout* /auth/forgot-password* /auth/verify* /auth/setup* /api/*
+			reverse_proxy calcom:3000
+		}
+	}
+	# Changing a booking's owner is for internal callers only (calcom:3000).
+	handle /api/bookings/change-owner {
+		respond 404
+	}
+	handle {
+		# Public booking pages may be embedded (Cal.com's inline/popup
+		# embed) by the origins in BOOK_EMBED_ORIGINS. Staff
+		# paths above keep the launcher-only rule.
+		vars frame_also " {$BOOK_EMBED_ORIGINS}"
+		# The brand's font and corners on the public booking pages, and
+		# in those embeds (its colour is each person's own setting).
+		# Stylesheets only: no launcher scripts on public pages.
+		header X-Oss-Brand 1
+		reverse_proxy calcom:3000
+	}
+}
+
+# n8n. tailnet for the editor/API, public for webhooks and forms.
+http://{$FLOWS_HOST} {
+	import common
+	import brand flows
+	# `route` keeps the order as written, so the tailnet check runs first.
+	@public path /webhook/* /webhook-test/* /webhook-waiting/* /form/* /form-test/* /form-waiting/*
+	@outside not client_ip {$ADMIN_ALLOW_CIDRS}
+	# Called only from inside the workspace (Booking's webhook, Chat's buttons).
+	@inside_only path /webhook/booking-chat /webhook/booking-chat-action
+	route {
+		respond @inside_only 404
+		reverse_proxy @public n8n:5678
+		respond @outside "Forbidden" 403
+		import where
+		reverse_proxy n8n:5678
+	}
+}
+
+# Documenso. app, with /admin tailnet-only.
+http://{$SIGN_HOST} {
+	import common
+	import brand sign
+	import look_ask sign
+	import partitioned
+	import auth_hop
+	@admin_outside {
+		path /admin /admin/*
+		not client_ip {$ADMIN_ALLOW_CIDRS}
+	}
+	respond @admin_outside "Forbidden" 403
+	# Documenso's script-src is 'strict-dynamic' with a per-page nonce; the
+	# front door gives it a hashed loader.
+	import where-strict
+	reverse_proxy documenso:3000
+}
+
+# Invoice Ninja. app: the client portal and payment webhooks are public.
+http://{$INVOICE_HOST} {
+	import common
+	import brand invoice
+	import partitioned
+	import auth_hop
+	request_body {
+		max_size 10MB
+	}
+	import where
+	reverse_proxy invoiceninja-nginx:80
+}
+
+# Plane. gate, except published "spaces" and the public API. /god-mode is the
+# instance admin and stays tailnet-only. XFF is rewritten to the real client
+# IP ({client_ip}, from the front door) before plane-proxy sees it.
+http://{$PM_HOST} {
+	import common
+	import brand pm
+	@admin_outside {
+		path /god-mode /god-mode/*
+		not client_ip {$ADMIN_ALLOW_CIDRS}
+	}
+	@public path /spaces /spaces/* /api/public/* /_next/*
+	# `route` keeps the order as written (tailnet check first).
+	route {
+		respond @admin_outside "Forbidden" 403
+		reverse_proxy @public plane-proxy:80 {
+			header_up X-Real-IP {client_ip}
+		}
+		import authentik
+		import app_access pm
+		import where
+		# One sign-in: Plane's GitLab login, through
+		# sso-bridge to Authentik.
+		import sso_probe pm_sso plane-proxy:80 /api/users/me/ /auth/gitlab/ next_path /auth/* /accounts/* /god-mode* /spaces* /api/*
+		reverse_proxy plane-proxy:80 {
+			header_up X-Real-IP {client_ip}
+		}
+	}
+}
+
+# Headers for the unsubscribe confirm page and its files.
+(unsubscribe_headers) {
+	header Cache-Control "no-cache"
+	header X-Robots-Tag "noindex, nofollow"
+	header X-Content-Type-Options nosniff
+	header Referrer-Policy "no-referrer"
+	header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'"
+}
+
+# Mautic. staff: /s/* is the admin UI. Tracking pixels, landing pages,
+# forms, unsubscribe links and SES/SNS callbacks must stay public.
+http://{$MKT_HOST} {
+	import common
+	import brand marketing
+	import partitioned
+	import auth_hop
+	# Sign-in callback of this host's own Authentik provider (it may be on a
+	# custom domain, outside the workspace's sign-in cookie).
+	handle /outpost.goauthentik.io/* {
+		reverse_proxy authentik-server:9000
+	}
+	@staff path /s/* /s
+	handle @staff {
+		route {
+			import authentik
+			import where
+			reverse_proxy mautic-web:80
+		}
+	}
+	# Opening an unsubscribe link shows a confirm page
+	# (launcher/unsubscribe.html); its button and one-click List-Unsubscribe
+	# are POSTs, which go to Mautic.
+	@unsubscribe_page {
+		method GET HEAD
+		path /email/unsubscribe/* /email/dnc/*
+	}
+	handle @unsubscribe_page {
+		root * /srv/launcher
+		rewrite * /unsubscribe.html
+		import unsubscribe_headers
+		file_server
+	}
+	@unsubscribe_files path /.oss-unsubscribe/tokens.css /.oss-unsubscribe/unsubscribe.css /.oss-unsubscribe/unsubscribe.js
+	handle @unsubscribe_files {
+		root * /srv/launcher
+		uri strip_prefix /.oss-unsubscribe
+		import unsubscribe_headers
+		file_server
+	}
+	handle {
+		# The sites in MKT_EMBED_ORIGINS may frame these pages.
+		vars frame_also " {$MKT_EMBED_ORIGINS}"
+		reverse_proxy mautic-web:80
+	}
+}
+
+# Vaultwarden (Bitwarden-compatible password manager). NOT behind
+# forward-auth: the Bitwarden browser extensions, desktop and mobile apps call
+# the API directly. Vaultwarden signs
+# people in through Authentik itself (SSO-only). Only the admin page is
+# tailnet-only. Websockets (live sync) use the same port.
+http://{$VAULT_HOST} {
+	import common
+	import brand vault
+	# `route` keeps the order as written, so the tailnet check runs first.
+	@admin_outside {
+		path /admin /admin/*
+		not client_ip {$ADMIN_ALLOW_CIDRS}
+	}
+	route {
+		respond @admin_outside "Forbidden" 403
+		import where
+		reverse_proxy vaultwarden:80
+	}
+}
+
+# Status page (Kener, status profile). app: the public page is
+# open to all; /manage is Kener's admin, which signs in through Authentik
+# (OIDC, provider "kener"). Its cookies are partitioned, so the admin stays
+# signed in inside the hub's frame.
+http://{$STATUS_HOST} {
+	import common
+	import brand status
+	import look_ask status
+	import partitioned
+	import auth_hop
+	# Blocks Kener's first-admin sign-up on its sign-in page;
+	# scripts/setup-status.sh makes the first admin from inside the container.
+	@first_admin {
+		path /account/signin
+		expression `{http.request.uri.query}.contains("signup")`
+	}
+	respond @first_admin "Forbidden" 403
+	# One sign-in: the sign-in page goes straight to
+	# Authentik. ?local=1 shows Kener's own page (break-glass, with
+	# KENER_FORCE_LOCAL_LOGIN=true in .env).
+	@signin_page {
+		method GET
+		path /account/signin
+		not query local=1
+		not query oidc_error=*
+	}
+	redir @signin_page /account/oidc/login 302
+	# After signing in, admins land on incidents rather than site settings.
+	@oidc_callback path /account/oidc/callback
+	header @oidc_callback {
+		Location "/manage/app/site-configurations$" "/manage/app/incidents"
+		defer
+	}
+	# Sign-in callback of this host's own Authentik provider (stack-core.yaml,
+	# "forward-auth (status)"): the host may be on a custom domain.
+	handle /outpost.goauthentik.io/* {
+		reverse_proxy authentik-server:9000
+	}
+	# Kener's admin: only people with the status page (People: app-status or
+	# app-status-admin) or the workspace's admins. Checked on every request,
+	# so taking someone off in People locks them out at once. Their role in
+	# Kener follows their group the next time they sign in to Kener.
+	@admin path /manage /manage/*
+	route @admin {
+		import authentik
+		import app_access status
+		import where
+		reverse_proxy status:3000
+	}
+	reverse_proxy status:3000
+}
+
+# Help desk (Libredesk, helpdesk profile). staff: one host (e.g.
+# support.acme.example) serves customers and agents.
+# Customers' parts are open: the chat widget (a frame on other
+# websites), the help center, satisfaction surveys and attachment links
+# (signed). Every other path is the agents' app, behind this host's own
+# Authentik gate plus People's Help desk access. Cookies are partitioned to
+# keep agents signed in inside the hub's frame.
+http://{$HELPDESK_HOST} {
+	import common
+	import brand helpdesk
+	import look_ask helpdesk
+	import partitioned
+	import auth_hop
+	header -X-Powered-By
+	# Sign-in callback of this host's own Authentik provider (stack-core.yaml,
+	# "forward-auth (helpdesk)").
+	handle /outpost.goauthentik.io/* {
+		reverse_proxy authentik-server:9000
+	}
+	@public path /widget /widget.js /widget/* /api/v1/widget/* /api/v1/public/* /api/v1/lang /api/v1/lang/* /hc/* /csat/* /api/v1/csat/* /uploads/* /assets/* /images/* /static/public/* /robots.txt /sitemap.xml /favicon.ico
+	handle @public {
+		# The chat widget's frame may sit on the sites in HELPDESK_EMBED_ORIGINS
+		# and HELPDESK_APP_EMBED_ORIGINS; so may the help articles the widget
+		# opens in a frame of its own (?embed=1).
+		# Everything else keeps launcher-only.
+		@widget_frame path /widget
+		@article_frame {
+			path /hc/*
+			query embed=1
+		}
+		vars @widget_frame frame_also " {$HELPDESK_EMBED_ORIGINS} {$HELPDESK_APP_EMBED_ORIGINS}"
+		vars @article_frame frame_also " {$HELPDESK_EMBED_ORIGINS} {$HELPDESK_APP_EMBED_ORIGINS}"
+		# The brand's font and corners on the help centre, framed or not
+		# (its colour is Libredesk's own setting). Stylesheets
+		# only: no launcher scripts on public pages.
+		@help_centre path /hc/*
+		header @help_centre X-Oss-Brand 1
+		reverse_proxy helpdesk:9000 {
+			header_up X-Client-IP {client_ip}
+		}
+	}
+	# Someone who opens the bare address (a customer) gets the help center
+	# that scripts/setup-helpdesk.sh makes. Libredesk's own sign-in page is at
+	# "/" too, but agents only reach it with ?next= (below) or ?local=1.
+	@front {
+		path /
+		not header Cookie *libredesk_session=*
+		not query next=*
+		not query local=1
+		not query error=*
+	}
+	redir @front /hc/help 302
+	handle {
+		route {
+			import authentik
+			import app_access helpdesk
+			import where
+			# One sign-in: Libredesk sends a signed-out agent
+			# to "/?next=<page>"; go straight to Authentik instead (provider
+			# 1, the one setup-helpdesk.sh makes) and come back to that page.
+			# ?local=1 shows Libredesk's own form (break-glass, with
+			# HELPDESK_FORCE_LOCAL_LOGIN=true); ?error= shows its message.
+			@signin {
+				method GET
+				path /
+				not header Cookie *libredesk_session=*
+				not query local=1
+				not query error=*
+			}
+			redir @signin /api/v1/oidc/1/login?{query} 302
+			reverse_proxy helpdesk:9000 {
+				header_up X-Client-IP {client_ip}
+			}
+		}
+	}
+}
+
+# Social media (TryPost, social profile). gate: every page needs the
+# workspace's Authentik sign-in plus People's Social access. Open: the REST
+# API and MCP server (TryPost checks their tokens), the OAuth endpoints MCP
+# clients call, uploaded media, the network icons its emails show and the
+# health check.
+http://{$SOCIAL_HOST} {
+	import common
+	import brand social
+	header -X-Powered-By
+	request_header -X-Oss-Sso-Key
+	@open path /api/* /mcp/trypost /mcp/trypost/* /oauth/token /oauth/register /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/* /.well-known/oauth-authorization-server /.well-known/oauth-authorization-server/* /storage/* /images/accounts/* /up
+	handle @open {
+		reverse_proxy social:80
+	}
+	handle {
+		route {
+			import authentik
+			import app_access social
+			import where
+			@sso_direct path /oss-sso.php /oss-automations.php
+			respond @sso_direct 404
+			# One sign-in: TryPost's sign-in page signs the Authentik user in
+			# (stack/social/sso.php). ?local=1 shows TryPost's own form.
+			@sso_login {
+				method GET
+				path /login
+				not query local=1
+			}
+			request_header @sso_login X-Oss-Sso-Key {$SOCIAL_SSO_KEY}
+			rewrite @sso_login /oss-sso.php
+			reverse_proxy social:80
+		}
+	}
+}
+
+# Tables (Teable, tables profile): Authentik sign-in plus People's Tables
+# access, then Teable's own OIDC sign-in. Open: shared views and forms
+# (/share/*, /api/share/*), the front-end bundles they load, attachment
+# reads (Teable checks the token in the URL) and API calls with a Bearer
+# token (Teable checks it).
+# Shared views may be framed by the help desk host and TABLES_EMBED_ORIGINS;
+# their cookies are partitioned so they hold in a frame. tables-check gates
+# a form's page and its submit (a Turnstile pass, when its keys are set).
+http://{$TABLES_HOST} {
+	import common
+	import brand tables
+	@check path /.oss-check/*
+	handle @check {
+		vars frame_also " https://{$HELPDESK_HOST} {$TABLES_EMBED_ORIGINS}"
+		reverse_proxy tables-check:8080 {
+			header_up X-Oss-Client-Ip {client_ip}
+		}
+	}
+	@share_page {
+		method GET HEAD
+		path_regexp ^/share/[^/]+/view/?$
+	}
+	handle @share_page {
+		vars frame_also " https://{$HELPDESK_HOST} {$TABLES_EMBED_ORIGINS}"
+		import partitioned
+		forward_auth tables-check:8080 {
+			uri /check/page
+		}
+		reverse_proxy teable:3000
+	}
+	@form_submit {
+		method POST
+		path_regexp ^/api/share/[^/]+/view/form-submit/?$
+	}
+	handle @form_submit {
+		import partitioned
+		forward_auth tables-check:8080 {
+			uri /check/submit
+		}
+		reverse_proxy teable:3000
+	}
+	# A file added to a shared form: its signature and notify calls carry the
+	# share id and need a pass; the upload itself goes by its signed token.
+	@share_upload {
+		method POST
+		path /api/attachments/signature /api/attachments/notify/*
+		header Tea-Share-Id *
+	}
+	handle @share_upload {
+		import partitioned
+		forward_auth tables-check:8080 {
+			uri /check/upload
+		}
+		reverse_proxy teable:3000
+	}
+	@upload {
+		method PUT POST
+		path /api/attachments/upload/*
+	}
+	handle @upload {
+		import partitioned
+		reverse_proxy teable:3000
+	}
+	# /s/<code>: Teable's short links, which open a shared view.
+	@public path /share/* /s/* /api/share/* /_next/static/* /api/attachments/read/*
+	handle @public {
+		vars frame_also " https://{$HELPDESK_HOST} {$TABLES_EMBED_ORIGINS}"
+		import partitioned
+		reverse_proxy teable:3000
+	}
+	@api_key {
+		path /api/*
+		header Authorization "Bearer *"
+	}
+	handle @api_key {
+		reverse_proxy teable:3000
+	}
+	handle {
+		route {
+			import authentik
+			import app_access tables
+			import where
+			reverse_proxy teable:3000
+		}
+	}
+}
+
+# Deal rooms (rooms profile). A room's pages, files and visit beacons are
+# public, by the room's link (/r/...), with the page's scripts and
+# styles (/a/...). /manage and /api are for signed-in people: the server
+# itself lets in workspace admins and people with the CRM, and only requests
+# that carry ROOMS_API_KEY, which Caddy adds here after the gate.
+http://{$ROOMS_HOST} {
+	import common
+	import brand rooms
+	import auth_hop
+	request_header -X-Rooms-Key
+	request_header -X-Rooms-As
+	request_header -X-Rooms-As-Name
+	request_header -X-Rooms-Groups
+	# Uploads: room files and intro videos (rooms checks each kind's own
+	# limit), files customers send to Chat, and library logos.
+	@upload path /api/rooms/*/files /api/me/video
+	request_body @upload {
+		max_size 320MB
+	}
+	@customerFile path /r/*/upload
+	request_body @customerFile {
+		max_size 101MB
+	}
+	@logo path /api/library /api/library/*
+	request_body @logo {
+		max_size 3MB
+	}
+	@small not path /api/rooms/*/files /api/me/video /r/*/upload /api/library /api/library/*
+	request_body @small {
+		max_size 1MB
+	}
+	# /x/*: published HTML blocks, on signed addresses checked by the server.
+	@public path /r/* /a/* /x/* /healthz
+	handle @public {
+		reverse_proxy rooms:8080
+	}
+	# Sign-in callback of this host's own Authentik provider (it may be on a
+	# custom domain, outside the workspace's sign-in cookie).
+	handle /outpost.goauthentik.io/* {
+		import partitioned
+		reverse_proxy authentik-server:9000
+	}
+	# Staff pages: cookies partitioned, so the sign-in holds inside the hub's
+	# frame; marked for where.js, so the hub's address follows the page.
+	handle {
+		import partitioned
+		import where
+		route {
+			import authentik
+			reverse_proxy rooms:8080 {
+				header_up X-Rooms-Key {$ROOMS_API_KEY}
+			}
+		}
+	}
+}
+
+# Links (Shlink, links profile): the public short links. Serves redirects
+# only; /rest answers 404 here.
+http://{$LINKS_SHORT_HOST} {
+	import common
+	@api path /rest /rest/*
+	handle @api {
+		respond 404
+	}
+	# Booking's join links: /j/<booking> opens the booking's current meeting
+	# (Booking's /join/<booking>).
+	handle_path /j/* {
+		rewrite * /join{path}
+		reverse_proxy calcom:3000 {
+			header_up Host {$BOOK_HOST}
+		}
+	}
+	handle {
+		reverse_proxy links:8080
+	}
+}
+
+# Links staff app (Shlink's web client): Authentik sign-in plus People's
+# Links access. /servers.json names this host as the one server; /rest/* goes
+# to Shlink with LINKS_API_KEY added.
+http://{$LINKS_HOST} {
+	import common
+	import brand links
+	request_header -X-Api-Key
+	route {
+		# Shlink's service worker is replaced by one that deletes its caches
+		# and unregisters, so each page loads through the front door.
+		handle /service-worker.js {
+			header Content-Type "text/javascript; charset=utf-8"
+			header Cache-Control "no-store"
+			respond <<JS
+				self.addEventListener('install', () => self.skipWaiting());
+				self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((names) => Promise.all(names.map((n) => caches.delete(n)))).then(() => self.registration.unregister())));
+				JS 200
+		}
+		import authentik
+		import app_access links
+		import where
+		handle /servers.json {
+			header Content-Type "application/json"
+			header Cache-Control "no-store"
+			respond `[\{"id":"links","name":"Links","url":"https://{$LINKS_HOST}","apiKey":"set-by-server","forwardCredentials":true\}]` 200
+		}
+		handle /rest/* {
+			reverse_proxy links:8080 {
+				header_up X-Api-Key {$LINKS_API_KEY}
+			}
+		}
+		handle {
+			reverse_proxy links-web:8080
+		}
+	}
+}
+
+# Claude assistant (mcp, assistant profile). Public:
+# Claude's servers call it from the internet.
+# The server itself refuses every /mcp call without a valid Authentik
+# sign-in, and limits calls per person. Only its own paths are served.
+http://{$MCP_HOST} {
+	import common
+	@mcp path /mcp /mcp/ /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/* /.well-known/oauth-authorization-server /.well-known/oauth-authorization-server/*
+	# The end of a person's TryPost sign-in, behind Authentik: the server
+	# checks X-Authentik-Email against who asked for the link.
+	@social_signin path /social/callback /outpost.goauthentik.io/*
+	route {
+		reverse_proxy @mcp mcp:8080 {
+			# API responses only: drops the frame-ancestors CSP.
+			header_down -Content-Security-Policy
+		}
+		route @social_signin {
+			import authentik
+			reverse_proxy mcp:8080
+		}
+		respond "Not found" 404
+	}
+}

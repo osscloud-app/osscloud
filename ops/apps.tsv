@@ -1,0 +1,47 @@
+# Every app of a workspace, one row each, tab-separated. Read by
+# scripts/upgrade-workspace.sh, scripts/backup.sh --app,
+# scripts/rollback-workspace.sh --app and scripts/app-checks.sh;
+# scripts/check-versions.sh --release fails when a versions.env variable or a
+# compose service has no row. A list is space-separated; - is none.
+#
+#   app        name used on the command line and in reports
+#   group      upgrade order: data, authentik, flows, app, stack;
+#              platform = not part of a workspace (upgraded on its own)
+#   versions   versions.env variables its services use
+#   services   compose services
+#   databases  pg:<database> (shared Postgres) or mysql:<database> (shared MySQL)
+#   volumes    named volumes copied before its upgrade (not caches, queues, logs)
+#   buckets    buckets in the workspace's s3 service, mirrored before its upgrade
+#   hosts      .env variables naming the hosts it serves
+#   checks     scenario set run by scripts/app-checks.sh
+#   setup      scripts/setup-<name>.sh that need this app; an upgrade skips
+#              one when an app it needs isn't in the workspace
+#
+# app	group	versions	services	databases	volumes	buckets	hosts	checks	setup
+postgres	data	POSTGRES_VERSION	postgres	-	postgres_data	-	-	data	-
+mysql	data	MYSQL_VERSION	mysql	-	mysql_data	-	-	data	-
+valkey	data	VALKEY_VERSION	valkey	-	-	-	-	data	-
+s3	data	SILO_VERSION	s3	-	s3_data	-	-	data	-
+authentik	authentik	AUTHENTIK_VERSION	authentik-server authentik-worker	pg:authentik	authentik_data	-	AUTH_HOST	authentik	-
+flows	flows	N8N_VERSION	n8n	pg:n8n	n8n_data	-	FLOWS_HOST	flows	provisioning booking-chat crm-sync
+crm	app	TWENTY_VERSION	twenty-server twenty-worker	pg:twenty	twenty_storage	-	CRM_HOST	crm	crm-sync
+chat	app	MATTERMOST_VERSION ALPINE_VERSION	mattermost chat-emoji	pg:mattermost	mattermost_config mattermost_data mattermost_plugins mattermost_client_plugins chat_emoji	-	CHAT_HOST	chat	chat-notify celebrations booking-chat
+booking	app	CALCOM_VERSION CALDIY_COMMIT CALCOM_IMAGE	calcom	pg:calcom	-	-	BOOK_HOST	booking	booking-chat
+sign	app	DOCUMENSO_VERSION	documenso	pg:documenso	-	-	SIGN_HOST	sign	-
+invoice	app	INVOICENINJA_VERSION NGINX_VERSION	invoiceninja invoiceninja-nginx	mysql:invoiceninja	invoiceninja_public invoiceninja_storage	-	INVOICE_HOST	invoice	-
+pm	app	PLANE_VERSION RABBITMQ_VERSION	plane-web plane-space plane-admin plane-live plane-api plane-worker plane-beat-worker plane-migrator plane-mq plane-proxy	pg:plane	-	plane-uploads	PM_HOST	pm	-
+marketing	app	MAUTIC_VERSION MAUTIC_IMAGE	mautic-web mautic-cron mautic-worker	mysql:mautic	mautic_config mautic_media_files mautic_media_images	-	MKT_HOST	marketing	mautic crm-sync
+vault	app	VAULTWARDEN_VERSION	vaultwarden	pg:vaultwarden	vaultwarden_data	-	VAULT_HOST	vault	-
+status	app	KENER_VERSION VALKEY_VERSION	status status-redis	pg:kener	-	-	STATUS_HOST	status	status
+helpdesk	app	LIBREDESK_VERSION LIBREDESK_IMAGE VALKEY_VERSION	helpdesk helpdesk-redis	pg:helpdesk	helpdesk_uploads	-	HELPDESK_HOST	helpdesk	helpdesk
+social	app	TRYPOST_VERSION GOTENBERG_VERSION VALKEY_VERSION NODE_VERSION	social social-redis social-gotenberg social-images	pg:social	social_storage social_redis	-	SOCIAL_HOST	social	social
+tables	app	TABLES_VERSION VALKEY_VERSION NODE_VERSION	teable tables-redis tables-check	pg:teable	tables_assets	-	TABLES_HOST	tables	tables
+links	app	LINKS_VERSION LINKS_WEB_VERSION VALKEY_VERSION	links links-redis links-web	pg:links	links_data	-	LINKS_HOST LINKS_SHORT_HOST	links	links
+assistant	app	NODE_VERSION	mcp mcp-init	-	mcp_data sales_setup	-	MCP_HOST	assistant	mcp booking-chat
+rooms	app	NODE_VERSION	rooms rooms-init	-	rooms_data sales_setup	-	ROOMS_HOST	rooms	rooms
+notify	stack	NODE_VERSION	notify notify-init	-	notify_data	-	-	notify	-
+sso-bridge	stack	NODE_VERSION	sso-bridge	-	-	-	-	sso-bridge	-
+launcher	stack	ALPINE_VERSION	launcher-photos	-	launcher_data	-	APPS_HOST	launcher	brand
+caddy	stack	CADDY_VERSION	caddy	-	-	-	-	caddy	-
+phone	platform	-	-	-	-	-	-	phone	-
+notetaker	platform	-	-	-	-	-	-	notetaker	-

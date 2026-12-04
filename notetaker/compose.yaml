@@ -1,0 +1,325 @@
+# Notetaker: one meeting-recording service for every workspace on this
+# server. A bot joins a Zoom, Google Meet or Teams call and
+# records it. Built on Attendee (github.com/attendee-labs/attendee, Elastic
+# License 2.0).
+#
+#   scripts/notetaker-sync.sh     builds, starts and provisions everything
+#
+# What runs here:
+#   gateway    the only part the internet reaches (through the front door at
+#              NOTETAKER_HOST). Workspace launchers call it with their own key
+#              and the signed-in person; Zoom sends people back to it after
+#              "Allow". Talks to Attendee's API on this network.
+#   app        Attendee's API and admin dashboard (no public route; admins
+#              reach it over SSH: 127.0.0.1:58000)
+#   worker     Attendee's background jobs
+#   scheduler  Attendee's timed jobs
+#   launcher   starts each bot in its own throwaway container (Attendee's
+#              docker-compose-multi-host mode). It needs the Docker socket,
+#              and bots use the host network, so it and the bots reach the
+#              database, Redis and storage on 127.0.0.1 ports.
+#   postgres, redis (Valkey), storage (versitygw, S3-compatible, recordings as files)
+#   whisper    speech-to-text (whisper.cpp on the CPU, built here
+#              from notetaker/whisper/). After a meeting Attendee sends each
+#              speaker's audio to the gateway's internal port, which passes
+#              it here: audio never leaves the server. No published port, and
+#              only the gateway can reach it.
+#
+# Attendee runs with patches (notetaker/attendee-patches/, applied by
+# notetaker-sync.sh): sharper video (Zoom raw video at 1080p, x264 by quality).
+#
+# Settings and secrets: notetaker/.env (not in git; notetaker-sync.sh fills
+# it). Per-workspace keys: notetaker/workspaces.json (not in git).
+name: notetaker
+
+x-attendee: &attendee
+  image: ${ATTENDEE_IMAGE:-oss-notetaker-attendee}:${ATTENDEE_REF}
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+  env_file: .env
+  environment: &attendee-env
+    DJANGO_SETTINGS_MODULE: attendee.settings.production
+    DJANGO_SSL_REQUIRE: "false"
+    POSTGRES_SSL_REQUIRE: "false"
+    DISABLE_EMAIL: "true"
+    ALLOWED_HOSTS: attendee-app,localhost,127.0.0.1
+    POSTGRES_HOST: postgres
+    POSTGRES_DB: attendee
+    POSTGRES_USER: attendee
+    REDIS_URL: redis://redis:6379/5
+    AWS_ENDPOINT_URL: http://storage:7070
+    AWS_DEFAULT_REGION: us-east-1
+    AWS_RECORDING_STORAGE_BUCKET_NAME: recordings
+    LAUNCH_BOT_METHOD: docker-compose-multi-host
+    # Transcripts: after the meeting, each speaker's saved audio goes to the
+    # gateway's internal port (Whisper behind it), one clip at a time.
+    CUSTOM_ASYNC_TRANSCRIPTION_URL: http://notetaker-gateway:8081/transcribe
+    CUSTOM_ASYNC_TRANSCRIPTION_TIMEOUT: "900"
+    ASYNC_TRANSCRIPTION_TIMEOUT_SECONDS: "10800"
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_started }
+    storage: { condition: service_started }
+
+services:
+  app:
+    <<: *attendee
+    # The pinned Attendee clone (notetaker-sync.sh checks out ATTENDEE_REF).
+    # Every Attendee service and each bot use this one image.
+    build:
+      context: ./attendee
+    command: ["gunicorn", "attendee.wsgi", "--bind", "0.0.0.0:8000", "--workers", "2", "--timeout", "120"]
+    mem_limit: 768m
+    ports:
+      - "127.0.0.1:${NOTETAKER_ADMIN_PORT:-58000}:8000"
+    networks:
+      default:
+        aliases: [attendee-app]
+
+  worker:
+    <<: *attendee
+    command: ["celery", "-A", "attendee", "worker", "-l", "INFO", "--concurrency", "2"]
+    mem_limit: 768m
+
+  # Attendee's timed jobs, plus two of its commands that nothing else runs,
+  # every 5 minutes, one after the other: ending bots that stopped sending
+  # heartbeats or never launched, and clearing each speaker's saved audio
+  # (kept in Postgres for the transcript) once it is a day old.
+  scheduler:
+    <<: *attendee
+    command: ["sh", "-c", "(while sleep 300; do python manage.py clean_up_bots_with_heartbeat_timeout_or_that_never_launched; python manage.py clear_old_audio_chunks; done) & exec python manage.py run_scheduler"]
+    entrypoint: []
+    mem_limit: 640m
+
+  # Starts bots. Host network, like the bots it starts, so the addresses it
+  # passes on (127.0.0.1:5543x) work inside them.
+  launcher:
+    <<: *attendee
+    command: ["celery", "-A", "attendee", "worker", "-Q", "bot_launcher_vm", "-l", "INFO", "--concurrency", "2"]
+    mem_limit: 384m
+    network_mode: host
+    group_add: ["${DOCKER_GID}"]
+    environment:
+      <<: *attendee-env
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "${NOTETAKER_PG_PORT:-55432}"
+      REDIS_URL: redis://127.0.0.1:${NOTETAKER_REDIS_PORT:-56379}/5
+      AWS_ENDPOINT_URL: http://127.0.0.1:${NOTETAKER_S3_PORT:-57070}
+      ALLOWED_HOSTS: localhost,127.0.0.1
+      # Each bot: its own container from this image, the same code (mounted
+      # from the host clone), at most 2 GB and two CPUs, removed when done.
+      BOT_CONTAINER_IMAGE: ${ATTENDEE_IMAGE:-oss-notetaker-attendee}:${ATTENDEE_REF}
+      BOT_HOST_CODE_PATH: ${ATTENDEE_HOST_PATH}
+      BOT_MEMORY_LIMIT: 2g
+      # CPU per bot, in 1/100000 of a core: 2 cores.
+      BOT_CPU_QUOTA: ${NOTETAKER_BOT_CPU_QUOTA:-200000}
+      BOT_MAX_SIMULTANEOUS_BOTS: ${NOTETAKER_MAX_BOTS:-3}
+      # Bots get this environment: Chrome (Google Meet, Teams) plays the
+      # meeting's sound with a 250 ms buffer and holds its picture back to
+      # match.
+      PULSE_LATENCY_MSEC: ${NOTETAKER_MEET_AUDIO_BUFFER_MS:-250}
+      # Many bots share the host's network: give each its own loopback
+      # address for Chrome's internal websocket.
+      ENABLE_BOT_WEBSOCKET_PORT_SELECTION_BY_OS: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  postgres:
+    image: postgres:17.12-alpine3.24
+    restart: unless-stopped
+    mem_limit: 512m
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      POSTGRES_DB: attendee
+      POSTGRES_USER: attendee
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:${NOTETAKER_PG_PORT:-55432}:5432"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U attendee -d attendee"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Attendee's Celery queue, task results and bot commands. Valkey (BSD),
+  # the same version as the workspaces' (versions.env VALKEY_VERSION); the
+  # service and volume are named "redis". "rdb-version-check relaxed" accepts
+  # RDB files from Redis 7.4.
+  redis:
+    image: valkey/valkey:9.2.1-alpine
+    restart: unless-stopped
+    mem_limit: 128m
+    security_opt: ["no-new-privileges:true"]
+    command: ["valkey-server", "--save", "60", "1", "--appendonly", "no", "--rdb-version-check", "relaxed"]
+    ports:
+      - "127.0.0.1:${NOTETAKER_REDIS_PORT:-56379}:6379"
+    volumes:
+      - redis:/data
+
+  # Recordings, as plain files in a volume (S3 API for Attendee).
+  storage:
+    image: versity/versitygw:v1.11.0
+    restart: unless-stopped
+    mem_limit: 128m
+    security_opt: ["no-new-privileges:true"]
+    command: ["posix", "/data"]
+    environment:
+      ROOT_ACCESS_KEY: ${AWS_ACCESS_KEY_ID}
+      ROOT_SECRET_KEY: ${AWS_SECRET_ACCESS_KEY}
+    ports:
+      - "127.0.0.1:${NOTETAKER_S3_PORT:-57070}:7070"
+    volumes:
+      - recordings:/data
+
+  # Speech to text: whisper.cpp's server (MIT; github.com/ggml-org/whisper.cpp),
+  # built from notetaker/whisper/Dockerfile, on the CPU. It
+  # is only on the "whisper" network, which the gateway alone joins and which
+  # has no way out; it has no key. The gateway sends it one clip at a time. The model
+  # (WHISPER_CPP_MODEL, default small-q5_1) stays loaded: ~0.6 GB.
+  whisper:
+    image: oss-notetaker-whisper
+    build:
+      context: ./whisper
+    restart: unless-stopped
+    mem_limit: 1g
+    cpus: 4
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    command: ["-m", "/models/ggml-${WHISPER_CPP_MODEL:-small-q5_1}.bin", "-t", "4", "--host", "0.0.0.0", "--port", "8000",
+              "--inference-path", "/v1/audio/transcriptions", "-l", "en", "-nlp"]
+    volumes:
+      - whisper-ggml:/models:ro
+    networks: [whisper]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      whisper-model: { condition: service_completed_successfully }
+
+  # Downloads the model into the volume the first time (and after
+  # WHISPER_CPP_MODEL changes), checked against its checksum.
+  whisper-model:
+    image: oss-notetaker-whisper
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["get-model"]
+    environment:
+      WHISPER_CPP_MODEL: ${WHISPER_CPP_MODEL:-small-q5_1}
+    volumes:
+      - whisper-ggml:/models
+
+  # One frame of each recording, for the meetings home (and its length).
+  # The Attendee image already has ffmpeg; only the gateway calls it.
+  frames:
+    image: ${ATTENDEE_IMAGE:-oss-notetaker-attendee}:${ATTENDEE_REF}
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 1
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    entrypoint: []
+    command: ["python3", "/frames.py"]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    volumes:
+      - ./frames/frames.py:/frames.py:ro
+    depends_on:
+      app: { condition: service_started }
+
+  gateway:
+    image: node:${NODE_VERSION:-24.23.0-alpine3.24}
+    restart: unless-stopped
+    mem_limit: 256m
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    user: "1000:1000"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    command: ["node", "/app/gateway.mjs"]
+    # The Anthropic API key (summaries) lives in gateway.env, which Attendee
+    # and the bots don't read (they read .env).
+    env_file:
+      - path: gateway.env
+        required: false
+    environment:
+      NOTETAKER_HOST: ${NOTETAKER_HOST}
+      ATTENDEE_URL: http://attendee-app:8000
+      # The server's Zoom app, for workspaces without their own
+      # (workspaces.json "zoomClientId").
+      ZOOM_CLIENT_ID: ${ZOOM_CLIENT_ID:-}
+      STATE_SECRET: ${GATEWAY_STATE_SECRET}
+      WHISPER_URL: http://whisper:8000
+      FRAMES_URL: http://frames:8090
+      WHISPER_MODEL: whisper.cpp ${WHISPER_CPP_MODEL:-small-q5_1}
+      NOTETAKER_LANGUAGE: ${NOTETAKER_LANGUAGE-en}
+      NOTETAKER_SUMMARY_MODEL: ${NOTETAKER_SUMMARY_MODEL:-claude-opus-5-5}
+      NOTETAKER_MEETING_TYPES: ${NOTETAKER_MEETING_TYPES:-}
+      NOTETAKER_CALL_TYPES: ${NOTETAKER_CALL_TYPES:-}
+      PHONE_COACH_MIN_S: ${PHONE_COACH_MIN_S:-120}
+      PHONE_KEEP_RECORDINGS_DAYS: ${PHONE_KEEP_RECORDINGS_DAYS:-365}
+      PHONE_TALK_TARGET: ${PHONE_TALK_TARGET:-45}
+      NOTETAKER_RECORDING_VIEW: ${NOTETAKER_RECORDING_VIEW:-speaker_view}
+    volumes:
+      - ./gateway/gateway.mjs:/app/gateway.mjs:ro
+      - ./gateway/calls.mjs:/app/calls.mjs:ro
+      - ./gateway/store.mjs:/app/store.mjs:ro
+      # Public pages Zoom's app listing links to (privacy, terms, support, docs):
+      # pages/<workspace>-<name>.html, made from pages/example-*.html. Only
+      # the example pages are in git.
+      - ./gateway/pages:/app/pages:ro
+      - ./workspaces.json:/app/workspaces.json:ro
+      # Phone lines' browser logins (scripts/phone-sync.sh; "{}" without).
+      - ./phone.json:/app/phone.json:ro
+      - gateway:/data
+      # Finished phone calls, left by the call server (phone/compose.yaml).
+      - calls:/calls
+    networks:
+      default:
+        aliases: [notetaker-gateway]
+      whisper: {}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      gateway-init: { condition: service_completed_successfully }
+
+  gateway-init:
+    image: node:${NODE_VERSION:-24.23.0-alpine3.24}
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+    command: ["chown", "1000:1000", "/data"]
+    volumes:
+      - gateway:/data
+
+volumes:
+  postgres:
+  redis:
+  recordings:
+  gateway:
+  whisper-ggml:
+  # The call server's recordings volume (phone/compose.yaml), shared.
+  calls:
+    name: phone_recordings
+
+networks:
+  default: {}
+  # The gateway and Whisper only, with no route out (see whisper).
+  whisper:
+    internal: true

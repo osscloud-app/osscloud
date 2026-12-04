@@ -1,0 +1,12 @@
+[Unit]
+Description=Back up every OSS workspace (scripts/backup.sh)
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=@PLATFORM@/scripts/backup.sh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=4h

@@ -1,0 +1,131 @@
+diff --git a/bots/bot_controller/gstreamer_pipeline.py b/bots/bot_controller/gstreamer_pipeline.py
+index d26ca54..e036446 100644
+--- a/bots/bot_controller/gstreamer_pipeline.py
++++ b/bots/bot_controller/gstreamer_pipeline.py
+@@ -8,6 +8,25 @@ from gi.repository import GLib, Gst
+ 
+ from bots.utils import create_black_i420_frame, create_zero_pcm_audio
+ 
++
++def _x264_options():
++    # oss-notetaker patch (notetaker/attendee-patches/ in the platform repo).
++    # Constant quality (NOTETAKER_X264_QUALITY, x264's CRF scale: lower is
++    # sharper), capped at NOTETAKER_X264_MAX_KBPS, at speed preset
++    # NOTETAKER_X264_PRESET. Talking heads stay small; screen shares get up to
++    # the cap.
++    import os
++    import re
++
++    preset = os.getenv("NOTETAKER_X264_PRESET", "superfast")
++    if preset not in ("ultrafast", "superfast", "veryfast", "faster", "fast"):
++        preset = "superfast"
++    quality = os.getenv("NOTETAKER_X264_QUALITY", "21")
++    quality = quality if re.fullmatch(r"[0-9]{1,2}", quality) else "21"
++    max_kbps = os.getenv("NOTETAKER_X264_MAX_KBPS", "5000")
++    max_kbps = max_kbps if re.fullmatch(r"[0-9]{3,5}", max_kbps) else "5000"
++    return f'tune=zerolatency speed-preset={preset} pass=qual quantizer={quality} key-int-max=60 option-string="vbv-maxrate={max_kbps}:vbv-bufsize={int(max_kbps) * 2}"'
++
+ logger = logging.getLogger(__name__)
+ 
+ 
+@@ -113,7 +132,9 @@ class GstreamerPipeline:
+                 "videoconvert ! "
+                 "videorate ! "
+                 "queue name=q2 max-size-buffers=5000 max-size-bytes=500000000 max-size-time=0 ! "  # q2 can contain 100mb of video before it drops
+-                "x264enc tune=zerolatency speed-preset=ultrafast ! "
++                # oss-notetaker patch: quality-based rate control with a cap
++                # instead of x264's default 2 Mbps CBR (see _x264_options).
++                f"x264enc {_x264_options()} ! "
+                 "queue name=q3 max-size-buffers=1000 max-size-bytes=100000000 max-size-time=0 ! "
+                 f"{muxer_string} ! queue name=q4 ! {sink_string} "
+                 f"{audio_source_string} "
+diff --git a/bots/bot_controller/screen_and_audio_recorder.py b/bots/bot_controller/screen_and_audio_recorder.py
+index 3cfc227..ffea44b 100644
+--- a/bots/bot_controller/screen_and_audio_recorder.py
++++ b/bots/bot_controller/screen_and_audio_recorder.py
+@@ -6,6 +6,33 @@ import time
+ logger = logging.getLogger(__name__)
+ 
+ 
++def _x264_args():
++    # oss-notetaker patch (notetaker/attendee-patches/ in the platform repo):
++    # sharper Google Meet and Teams recordings than Attendee's default (CRF 21
++    # rather than 23, capped at 5 Mbps). The preset stays Attendee's
++    # ultrafast: here Chrome shares the bot's CPU, and a slower preset fell
++    # behind at 1080p on 2 cores (Zoom, without Chrome, uses superfast).
++    import re
++
++    preset = os.getenv("NOTETAKER_MEET_X264_PRESET", "ultrafast")
++    if preset not in ("ultrafast", "superfast", "veryfast"):
++        preset = "ultrafast"
++    quality = os.getenv("NOTETAKER_X264_QUALITY", "21")
++    quality = quality if re.fullmatch(r"[0-9]{1,2}", quality) else "21"
++    max_kbps = os.getenv("NOTETAKER_X264_MAX_KBPS", "5000")
++    max_kbps = max_kbps if re.fullmatch(r"[0-9]{3,5}", max_kbps) else "5000"
++    return ["-preset", preset, "-crf", quality, "-maxrate", f"{max_kbps}k", "-bufsize", f"{int(max_kbps) * 2}k"]
++
++
++def _frame_queue():
++    # oss-notetaker patch: how many raw screen frames (8 MB each at 1080p)
++    # ffmpeg may hold while the encoder catches up. Attendee's 256 is 2 GB,
++    # the whole bot: when the encoder fell behind, Chrome was killed for
++    # memory. With 32, a slow moment drops frames instead.
++    v = os.getenv("NOTETAKER_MEET_FRAME_QUEUE", "32")
++    return v if v.isdigit() and 8 <= int(v) <= 256 else "32"
++
++
+ class ScreenAndAudioRecorder:
+     def __init__(self, file_location, recording_dimensions, audio_only):
+         self.file_location = file_location
+@@ -45,7 +72,7 @@ class ScreenAndAudioRecorder:
+                 self.file_location,
+             ]
+         else:
+-            ffmpeg_cmd = ["ffmpeg", "-y", "-thread_queue_size", "256", "-framerate", "30", "-video_size", f"{self.screen_dimensions[0]}x{self.screen_dimensions[1]}", "-f", "x11grab", "-draw_mouse", "0", "-probesize", "32", "-i", display_var, "-thread_queue_size", "4096", "-f", "alsa", "-i", "default", "-vf", f"crop={self.recording_dimensions[0]}:{self.recording_dimensions[1]}:10:10", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "30", "-c:a", "aac", "-strict", "experimental", "-b:a", "128k", self.file_location]
++            ffmpeg_cmd = ["ffmpeg", "-y", "-thread_queue_size", _frame_queue(), "-framerate", "30", "-video_size", f"{self.screen_dimensions[0]}x{self.screen_dimensions[1]}", "-f", "x11grab", "-draw_mouse", "0", "-probesize", "32", "-i", display_var, "-thread_queue_size", "4096", "-f", "alsa", "-i", "default", "-vf", f"crop={self.recording_dimensions[0]}:{self.recording_dimensions[1]}:10:10", "-c:v", "libx264", *_x264_args(), "-pix_fmt", "yuv420p", "-g", "30", "-c:a", "aac", "-strict", "experimental", "-b:a", "128k", self.file_location]
+ 
+         logger.info(f"Starting FFmpeg command: {' '.join(ffmpeg_cmd)}")
+         self.ffmpeg_proc = subprocess.Popen(ffmpeg_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+diff --git a/bots/zoom_bot_adapter/video_input_manager.py b/bots/zoom_bot_adapter/video_input_manager.py
+index ea9aec7..587daf0 100644
+--- a/bots/zoom_bot_adapter/video_input_manager.py
++++ b/bots/zoom_bot_adapter/video_input_manager.py
+@@ -10,6 +10,21 @@ logger = logging.getLogger(__name__)
+ 
+ from bots.utils import create_black_i420_frame
+ 
++# oss-notetaker patch (see notetaker/attendee-patches/ in the platform repo).
++_ZOOM_RESOLUTIONS = {
++    "1080p": zoom.ZoomSDKResolution_1080P,
++    "720p": zoom.ZoomSDKResolution_720P,
++    "360p": zoom.ZoomSDKResolution_360P,
++}
++
++
++def _zoom_resolutions_to_try():
++    import os
++
++    order = ["1080p", "720p", "360p"]
++    wanted = os.getenv("NOTETAKER_ZOOM_RESOLUTION", "1080p")
++    return order[order.index(wanted) :] if wanted in order else order
++
+ 
+ def scale_i420(frame, new_size):
+     new_width, new_height = new_size
+@@ -124,7 +139,15 @@ class VideoInputStream:
+             logger.error(f"Error creating renderer for user {self.user_id} and share source id {self.share_source_id}: {e}. Will emit black frames for this user.")
+ 
+         if self.renderer:
+-            set_resolution_result = self.renderer.setRawDataResolution(zoom.ZoomSDKResolution_360P)
++            # oss-notetaker patch: ask Zoom for the sharpest raw video it will
++            # give (NOTETAKER_ZOOM_RESOLUTION, default 1080p), falling back to
++            # 720p, then Attendee's original 360p.
++            set_resolution_result = None
++            for resolution_name in _zoom_resolutions_to_try():
++                set_resolution_result = self.renderer.setRawDataResolution(_ZOOM_RESOLUTIONS[resolution_name])
++                logger.info(f"In VideoInputStream.init setRawDataResolution({resolution_name}) for user {self.user_id} returned {set_resolution_result}")
++                if set_resolution_result == zoom.SDKERR_SUCCESS:
++                    break
+             raw_data_type = {
+                 VideoInputManager.StreamType.SCREENSHARE: zoom.ZoomSDKRawDataType.RAW_DATA_TYPE_SHARE,
+                 VideoInputManager.StreamType.VIDEO: zoom.ZoomSDKRawDataType.RAW_DATA_TYPE_VIDEO,

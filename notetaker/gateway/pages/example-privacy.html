@@ -1,0 +1,54 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Example Co Notetaker: Privacy notice</title><!--STYLE--></head><body><main>
+<h1>Example Co Notetaker: Privacy notice</h1>
+<p class="meta">Example Co. Inc. · Effective &lt;date&gt; · Updated &lt;date&gt;</p>
+
+<p>Example Co Notetaker is an internal tool that Example Co. Inc. (“Example Co”, “we”) uses to record meetings that our staff take part in. This notice explains what it collects and how we handle it. It adds to the <a href="https://example.com/privacy">Example Co Privacy Statement</a>, which also applies.</p>
+
+<h2>Who uses it</h2>
+<p>Only Example Co staff, signed in to Example Co's own workspace, can use the notetaker. It is not offered to the public or to other companies.</p>
+
+<h2>What we collect</h2>
+<ul>
+  <li><b>From staff who connect a Zoom account:</b> their Zoom user ID, name and email address, and the access tokens Zoom issues so the notetaker can join meetings on their behalf. Tokens are stored encrypted.</li>
+  <li><b>Meeting recordings:</b> the audio and video of a meeting the notetaker is sent to, including what participants say and show and the names they display. On Zoom, recording starts only after the meeting's host allows it through Zoom's own prompt. On Google Meet, the notetaker must be admitted to the meeting.</li>
+  <li><b>Transcripts and summaries:</b> after the meeting, a written transcript of what each participant said (labelled with their display name), made by speech-recognition software on our own server; and a summary with key points, action items and topic chapters, written from the transcript by an AI service (see below).</li>
+  <li><b>Meeting details:</b> the meeting link, date and time, and, for meetings booked through our booking page, the guest's name and email address.</li>
+  <li><b>CRM notes:</b> when a recording is linked to a client, a note with the date, the summary, action items and chapters, and a link to the recording is added to that client's record in our CRM. A guest who isn't in our CRM yet is added with their name and email address.</li>
+</ul>
+
+<h2>How we use it</h2>
+<p>We use this information only to record meetings, to let our staff review them, to keep a record of client conversations in our CRM, and to send a recap (and, if the staff member chooses, a link to watch the recording) to the participants. We do not sell it, use it for advertising, or use it to train AI models. We do not share it with third parties, apart from the companies that host our servers and our encrypted backups, the AI service that writes summaries, and the service that delivers our email, as described below.</p>
+<ul>
+  <li><b>Summaries (Anthropic):</b> the transcript's text, with speakers' display names and the meeting's date and title, is sent to Anthropic's Claude API, which processes it in the United States, to write the summary. The recording itself (audio and video) is never sent, nor anyone's email address. Under Anthropic's commercial terms it is not used to train their models, and Anthropic deletes it within 30 days (longer only if flagged for misuse of their service).</li>
+  <li><b>Recap emails (&lt;email provider&gt;):</b> the staff member who sent the notetaker gets the summary by email. After reviewing it, they may send a recap to the meeting's participants, including people outside Example Co. These emails, and the one-time codes for share links (below), are delivered by &lt;email provider&gt; in &lt;region&gt;.</li>
+</ul>
+
+<h2>Where it is stored and who can see it</h2>
+<ul>
+  <li>Recordings, transcripts and related data are stored on servers Example Co controls, in a data centre in &lt;country&gt;. Transcripts are made there too: the audio never leaves &lt;country&gt;. Only the transcript's text is processed in the United States, by Anthropic, as described above.</li>
+  <li>A recording, its transcript and summary can be opened by the staff member who sent the notetaker. If it is linked to a client, staff with access to our CRM can also open it. Staff must be signed in to Example Co's workspace.</li>
+  <li><b>Share links.</b> The staff member who sent the notetaker can choose to share one meeting with its participants. Nothing is shared unless they turn it on for that meeting. A share link opens a page with that meeting's recording, summary and transcript, and nothing else; it can't change or delete anything. The staff member can limit it to the email addresses they invite, who then get a one-time code by email to open it. Every link expires (after 30 days unless a shorter or longer time up to 90 days is chosen), and the staff member can turn it off at any time, which stops it at once. Deleting the meeting also ends its links. We record when the link was opened and, for invite-only links, by which invited email address; the staff member sees this on the meeting page.</li>
+  <li>Encrypted backups of our CRM and of the notetaker's data (recordings, transcripts and summaries) are stored with &lt;backup storage provider&gt;, in &lt;region&gt;. They are encrypted on our server before upload, and &lt;backup storage provider&gt; cannot read them.</li>
+  <li>Data is encrypted in transit (TLS 1.2 or later).</li>
+</ul>
+
+<h2>How long we keep it</h2>
+<p>We keep recordings, transcripts and summaries as long as they are needed for our relationship with the client, and delete them on request (see below). The separate audio of each speaker, used to make the transcript, is deleted after a day. Zoom tokens are deleted when a staff member disconnects Zoom.</p>
+
+<h2>Disconnecting Zoom</h2>
+<p>Staff can disconnect their Zoom account at any time from the Notetaker page, or by removing the app in Zoom (zoom.us → Manage → Added Apps). The stored Zoom tokens are then deleted or revoked.</p>
+
+<h2>Recording notice</h2>
+<p>The notetaker joins as a visible participant named “Example Co Notetaker”. Our staff tell other participants that the meeting is recorded, and our booking pages say so.</p>
+
+<h2>Your rights</h2>
+<p>If you were in a meeting we recorded, or you are an Example Co client or staff member, you can ask us to access, correct or delete your personal information, including recordings of you and the transcripts and summaries made from them. When we delete a recording, its transcript and summary go with it, and any share link stops working (backups expire within a year). The staff member who sent the notetaker can also delete a meeting themselves at any time. Email <a href="mailto:privacy@example.com">privacy@example.com</a> or call +1 (555) 010-0100. We answer within 30 days. You can also exercise the other rights described in the <a href="https://example.com/privacy">Example Co Privacy Statement</a>.</p>
+
+<h2>Children</h2>
+<p>The notetaker is not intended for, and does not knowingly collect information from, anyone under 16.</p>
+
+<h2>Changes and contact</h2>
+<p>We may update this notice and will change the date above when we do. Questions: <a href="mailto:privacy@example.com">privacy@example.com</a>.</p>
+<footer>Example Co Notetaker · <a href="terms">Terms of use</a> · <a href="https://example.com/privacy">Example Co Privacy Statement</a></footer>
+</main></body></html>

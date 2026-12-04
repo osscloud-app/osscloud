@@ -1,0 +1,51 @@
+{
+  "id": "provision-noop",
+  "name": "Provision · noop",
+  "active": false,
+  "nodes": [
+    {
+      "id": "in",
+      "name": "From Sync",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "pass",
+      "name": "Pass through",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "From Sync": {
+      "main": [
+        [
+          {
+            "node": "Pass through",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "description": "Returns what it gets. Used by Provision · Sync for its summary item."
+}

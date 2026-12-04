@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Unsubscribe</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/.oss-unsubscribe/tokens.css">
+  <link rel="stylesheet" href="/.oss-brand/tokens.css">
+  <link rel="stylesheet" href="/.oss-unsubscribe/unsubscribe.css">
+  <script src="/.oss-unsubscribe/unsubscribe.js" defer></script>
+</head>
+<body>
+  <!-- Shown for a visit to an email's unsubscribe link (GET); only the
+       button below (a POST) unsubscribes. -->
+  <main class="card">
+    <img class="logo" id="logo" alt="" hidden>
+    <section id="ask">
+      <h1>Unsubscribe from these emails?</h1>
+      <p id="askText">We'll stop sending marketing emails to this address.</p>
+      <form method="post" id="form">
+        <input type="hidden" name="unsubscribe_all" value="1">
+        <button type="submit" id="go">Confirm unsubscribe</button>
+      </form>
+      <p class="muted">Changed your mind? Just close this page.</p>
+    </section>
+    <section id="done" hidden>
+      <h1>You're unsubscribed</h1>
+      <p id="doneText">We won't send any more marketing emails to this address.</p>
+    </section>
+    <p class="error" id="error" role="alert" hidden>Something went wrong. Please try again.</p>
+  </main>
+</body>
+</html>

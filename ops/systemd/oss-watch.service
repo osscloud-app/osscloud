@@ -1,0 +1,8 @@
+[Unit]
+Description=OSS server health watch (scripts/watch.sh)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=@PLATFORM@/scripts/watch.sh
+TimeoutStartSec=2min

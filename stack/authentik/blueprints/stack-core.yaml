@@ -1,0 +1,178 @@
+# yaml-language-server: $schema=https://goauthentik.io/blueprints/schema.json
+# Applied automatically by Authentik on start (mounted at /blueprints/custom).
+# Creates the admins group and the forward-auth providers Caddy uses for every
+# gated host (caddy/Caddyfile).
+version: 1
+metadata:
+  name: OSS stack - core
+  labels:
+    blueprints.goauthentik.io/description: Groups and forward-auth for the OSS stack
+entries:
+  # Two levels of admin:
+  # - Platform admin: akadmin, in "authentik Admins" (superuser); can change
+  #   sign-in flows, providers, settings.
+  # - Workspace admin: group "admins". Manages people only: add and edit
+  #   users, reset passwords, group membership, and read the event log
+  #   (sign-ins, the dashboards' charts). No deleting users (deactivate
+  #   instead) and no changing how sign-in works. Also sees admin-only apps
+  #   and posts announcements in the launcher.
+  - model: authentik_rbac.role
+    id: workspace-admin-role
+    identifiers: { name: Workspace admin }
+    attrs:
+      name: Workspace admin
+      permissions:
+        - authentik_rbac.access_admin_interface
+        - authentik_core.view_user
+        - authentik_core.add_user
+        - authentik_core.change_user
+        - authentik_core.reset_user_password
+        - authentik_core.view_group
+        - authentik_core.add_user_to_group
+        - authentik_core.remove_user_from_group
+        - authentik_events.view_event
+  - model: authentik_core.group
+    identifiers: { name: admins }
+    attrs:
+      name: admins
+      is_superuser: false
+      roles:
+        - !KeyOf workspace-admin-role
+
+  # One provider covers every subdomain of STACK_DOMAIN (forward_domain mode).
+  - model: authentik_providers_proxy.proxyprovider
+    id: stack-proxy
+    identifiers: { name: OSS stack forward-auth }
+    attrs:
+      name: OSS stack forward-auth
+      mode: forward_domain
+      external_host: !Format ["https://%s", !Env STACK_AUTH_HOST]
+      cookie_domain: !Env STACK_DOMAIN
+      access_token_validity: hours=12
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      # Full logout (ends the Authentik session too).
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-invalidation-flow]]
+
+  # Booking and Email marketing gate their staff pages, and their hosts may be
+  # on another domain (book.acme.example), outside STACK_DOMAIN's
+  # cookie. Each gets a single-host provider: the sign-in cookie is set on its
+  # own host via /outpost.goauthentik.io/callback (proxied there by Caddy).
+  - model: authentik_providers_proxy.proxyprovider
+    id: stack-proxy-booking
+    identifiers: { name: OSS stack forward-auth (booking) }
+    attrs:
+      name: OSS stack forward-auth (booking)
+      mode: forward_single
+      external_host: !Format ["https://%s", !Env STACK_BOOK_HOST]
+      access_token_validity: hours=12
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-invalidation-flow]]
+  - model: authentik_core.application
+    identifiers: { slug: oss-stack-booking }
+    attrs:
+      name: Booking (staff pages)
+      slug: oss-stack-booking
+      provider: !KeyOf stack-proxy-booking
+      meta_launch_url: blank://blank
+  - model: authentik_providers_proxy.proxyprovider
+    id: stack-proxy-marketing
+    identifiers: { name: OSS stack forward-auth (marketing) }
+    attrs:
+      name: OSS stack forward-auth (marketing)
+      mode: forward_single
+      external_host: !Format ["https://%s", !Env STACK_MKT_HOST]
+      access_token_validity: hours=12
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-invalidation-flow]]
+  - model: authentik_core.application
+    identifiers: { slug: oss-stack-marketing }
+    attrs:
+      name: Email marketing (staff pages)
+      slug: oss-stack-marketing
+      provider: !KeyOf stack-proxy-marketing
+      meta_launch_url: blank://blank
+
+  # Status page admin (/manage): its host may be on another domain too.
+  # Taking someone off the status page in People takes effect at once.
+  - model: authentik_providers_proxy.proxyprovider
+    id: stack-proxy-status
+    identifiers: { name: OSS stack forward-auth (status) }
+    attrs:
+      name: OSS stack forward-auth (status)
+      mode: forward_single
+      external_host: !Format ["https://%s", !Env STACK_STATUS_HOST]
+      access_token_validity: hours=12
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-invalidation-flow]]
+  - model: authentik_core.application
+    identifiers: { slug: oss-stack-status }
+    attrs:
+      name: Status page (admin pages)
+      slug: oss-stack-status
+      provider: !KeyOf stack-proxy-status
+      meta_launch_url: blank://blank
+
+  # Help desk agent pages: its host may be on another domain, which also
+  # serves the chat widget and help center. Every agent path is behind this
+  # gate; taking someone off the help desk in People applies at once.
+  - model: authentik_providers_proxy.proxyprovider
+    id: stack-proxy-helpdesk
+    identifiers: { name: OSS stack forward-auth (helpdesk) }
+    attrs:
+      name: OSS stack forward-auth (helpdesk)
+      mode: forward_single
+      external_host: !Format ["https://%s", !Env STACK_HELPDESK_HOST]
+      access_token_validity: hours=12
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-invalidation-flow]]
+  - model: authentik_core.application
+    identifiers: { slug: oss-stack-helpdesk }
+    attrs:
+      name: Help desk (agent pages)
+      slug: oss-stack-helpdesk
+      provider: !KeyOf stack-proxy-helpdesk
+      meta_launch_url: blank://blank
+
+  # Deal rooms staff pages (/manage, /api): its host may be on another domain.
+  - model: authentik_providers_proxy.proxyprovider
+    id: stack-proxy-rooms
+    identifiers: { name: OSS stack forward-auth (rooms) }
+    attrs:
+      name: OSS stack forward-auth (rooms)
+      mode: forward_single
+      external_host: !Format ["https://%s", !Env STACK_ROOMS_HOST]
+      access_token_validity: hours=12
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-implicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-invalidation-flow]]
+  - model: authentik_core.application
+    identifiers: { slug: oss-stack-rooms }
+    attrs:
+      name: Deal rooms (staff pages)
+      slug: oss-stack-rooms
+      provider: !KeyOf stack-proxy-rooms
+      meta_launch_url: blank://blank
+
+  - model: authentik_core.application
+    identifiers: { slug: oss-stack }
+    attrs:
+      name: Apps
+      slug: oss-stack
+      provider: !KeyOf stack-proxy
+      meta_launch_url: !Format ["https://%s/", !Env STACK_APPS_HOST]
+      meta_description: Launcher for every app in the stack
+
+  # Attach the provider to the embedded outpost (served by authentik-server).
+  - model: authentik_outposts.outpost
+    identifiers: { managed: goauthentik.io/outposts/embedded }
+    attrs:
+      providers:
+        - !KeyOf stack-proxy
+        - !KeyOf stack-proxy-booking
+        - !KeyOf stack-proxy-marketing
+        - !KeyOf stack-proxy-status
+        - !KeyOf stack-proxy-helpdesk
+        - !KeyOf stack-proxy-rooms
+      # The public URL the outpost sends browsers to.
+      config:
+        authentik_host: !Format ["https://%s/", !Env STACK_AUTH_HOST]
+        authentik_host_browser: !Format ["https://%s/", !Env STACK_AUTH_HOST]

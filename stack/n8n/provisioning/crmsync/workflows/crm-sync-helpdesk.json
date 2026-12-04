@@ -1,0 +1,61 @@
+{
+ "id": "crm-sync-helpdesk",
+ "name": "CRM sync · help desk replies",
+ "active": false,
+ "description": "Help desk webhook (message.created): takes a contact who writes in out of the listed email series and makes a follow-up task in the CRM.",
+ "nodes": [
+  {
+   "id": "hook",
+   "name": "From the help desk",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    0
+   ],
+   "webhookId": "4d0b8f61-2c7e-4a93-b1f5-8e6a0c3d9b27",
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "crm-sync-helpdesk",
+    "responseMode": "onReceived",
+    "options": {
+     "rawBody": true
+    }
+   }
+  },
+  {
+   "id": "stop",
+   "name": "Stop the series",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    260,
+    0
+   ],
+   "parameters": {
+    "jsCode": "// Code: stack/n8n/provisioning/crmsync/ in the repo (read-only at /opt/provisioning).\nconst fs = require('fs');\nconst load = new Function('fs', 'nodeRequire', fs.readFileSync('/opt/provisioning/load.js', 'utf8'))(fs, require);\nconst settings = load('sync.js').readSettings(fs);\nconst crypto = require('crypto');\n// The raw request body, as bytes, for the signature check.\nconst item = $input.first();\nif (!item.binary || !item.binary.data) return [{ json: { skipped: 'no raw body' } }];\nlet raw = await this.helpers.getBinaryDataBuffer(0, 'data');\nif (raw && raw.type === 'Buffer' && Array.isArray(raw.data)) raw = Uint8Array.from(raw.data);\nconst out = await load('crmsync/helpdesk.js').handle({ settings, crypto, fs, bytes: raw, headers: item.json.headers || {}, request: (o) => this.helpers.httpRequest(o) });\nreturn [{ json: out }];\n"
+   }
+  }
+ ],
+ "connections": {
+  "From the help desk": {
+   "main": [
+    [
+     {
+      "node": "Stop the series",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "saveManualExecutions": true,
+  "saveDataSuccessExecution": "none",
+  "callerPolicy": "workflowsFromSameOwner",
+  "errorWorkflow": "provision-errors"
+ },
+ "pinData": {}
+}

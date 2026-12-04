@@ -1,0 +1,81 @@
+# Twenty CRM. Profile: crm.
+# Minimum safe version: v2.7.0 (GHSA-mq5c-qp77-2cv3, critical credential leak).
+
+x-twenty-env: &twenty-env
+  PG_DATABASE_URL: postgres://twenty:${TWENTY_DB_PASSWORD}@postgres:5432/twenty
+  REDIS_URL: redis://:${VALKEY_PASSWORD}@valkey:6379/0
+  SERVER_URL: https://${CRM_HOST}
+  APP_SECRET: ${TWENTY_APP_SECRET}
+  ENCRYPTION_KEY: ${TWENTY_ENCRYPTION_KEY}
+  STORAGE_TYPE: local
+  # One CRM workspace per stack, at crm.<domain>.
+  IS_MULTIWORKSPACE_ENABLED: ${TWENTY_MULTIWORKSPACE:-false}
+  EMAIL_DRIVER: smtp
+  EMAIL_SMTP_HOST: ${SMTP_HOST}
+  EMAIL_SMTP_PORT: ${SMTP_PORT}
+  EMAIL_SMTP_USER: ${SMTP_USER}
+  EMAIL_SMTP_PASSWORD: ${SMTP_PASSWORD}
+  EMAIL_FROM_ADDRESS: ${SMTP_FROM}
+  EMAIL_FROM_NAME: ${SMTP_FROM_NAME}
+  TELEMETRY_ENABLED: "false"
+  # Gmail and Google Calendar sync: each person connects their
+  # own Google account under Settings → Accounts. Needs an Internal
+  # Google OAuth client; empty means the option isn't offered. "Sign in with
+  # Google" (AUTH_GOOGLE_ENABLED) stays off: Twenty keeps its own logins.
+  AUTH_GOOGLE_CLIENT_ID: ${TWENTY_GOOGLE_CLIENT_ID:-}
+  AUTH_GOOGLE_CLIENT_SECRET: ${TWENTY_GOOGLE_CLIENT_SECRET:-}
+  AUTH_GOOGLE_CALLBACK_URL: https://${CRM_HOST}/auth/google/redirect
+  AUTH_GOOGLE_APIS_CALLBACK_URL: https://${CRM_HOST}/auth/google-apis/get-access-token
+  MESSAGING_PROVIDER_GMAIL_ENABLED: ${TWENTY_GOOGLE:-false}
+  CALENDAR_PROVIDER_GOOGLE_ENABLED: ${TWENTY_GOOGLE:-false}
+  # Messages fetched per minute per mailbox (Twenty's default 400), under a
+  # new Google project's quota of 6,000 Gmail units per minute per user.
+  MESSAGING_MESSAGES_GET_BATCH_SIZE: ${TWENTY_GMAIL_BATCH:-20}
+  # AI (chat with the CRM, agents, AI steps in workflows).
+  # Twenty's built-in Anthropic provider reads this key; with only Claude
+  # configured, its default models are Claude ones. Empty = no AI.
+  ANTHROPIC_API_KEY: ${TWENTY_ANTHROPIC_API_KEY:-}
+
+services:
+  twenty-server:
+    image: twentycrm/twenty:${TWENTY_VERSION}
+    profiles: [crm]
+    restart: unless-stopped
+    # 2 GB, with a 1.5 GB Node heap; the ceiling is for workspace creation and
+    # metadata syncs.
+    mem_limit: 2g
+    stop_grace_period: 120s
+    environment:
+      <<: *twenty-env
+      NODE_PORT: 3000
+      NODE_OPTIONS: --max-old-space-size=1536
+    volumes:
+      - twenty_storage:/app/packages/twenty-server/.local-storage
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3000/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 120s
+
+  twenty-worker:
+    image: twentycrm/twenty:${TWENTY_VERSION}
+    profiles: [crm]
+    restart: unless-stopped
+    mem_limit: 1536m
+    command: ["yarn", "worker:prod"]
+    environment:
+      <<: *twenty-env
+      NODE_OPTIONS: --max-old-space-size=1024
+      DISABLE_DB_MIGRATIONS: "true"          # server runs them
+      DISABLE_CRON_JOBS_REGISTRATION: "true"
+    volumes:
+      - twenty_storage:/app/packages/twenty-server/.local-storage
+    depends_on:
+      twenty-server: { condition: service_healthy }
+
+volumes:
+  twenty_storage:

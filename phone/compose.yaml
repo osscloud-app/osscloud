@@ -1,0 +1,61 @@
+# Phone: calls to and from customers' phones, one call server for every
+# workspace on this server. Asterisk (GPL-2.0) connects sellers' browser
+# panels (launcher) to their carrier lines, records each call and leaves it
+# for the notetaker gateway, which transcribes it and files it in the CRM.
+#
+#   scripts/phone-sync.sh     builds, configures and starts it
+#
+# Host network: browsers send call audio straight to the server's public
+# address (RTP ports PHONE_RTP_START-PHONE_RTP_END, UDP), and carrier lines
+# register over TLS (PHONE_TLS_PORT). The browsers' websocket listens on a
+# private address (PHONE_WS_BIND:PHONE_WS_PORT) that only the front door
+# uses; the front door serves it as wss://PHONE_HOST/ws.
+#
+# Settings: phone/.env (not in git). Generated config: phone/generated/
+# (not in git), from each workspace's PHONE_* settings.
+name: phone
+
+services:
+  asterisk:
+    image: oss-phone-asterisk:${ASTERISK_VERSION:-22.12.0}
+    build:
+      context: ./asterisk
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 256m
+    cpus: 2
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: ["/var/run/asterisk:uid=1000,gid=1000", "/var/spool/asterisk:uid=1000,gid=1000", "/var/log/asterisk:uid=1000,gid=1000", /tmp]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    volumes:
+      - ./generated/conf:/etc/asterisk/generated:ro
+      - ./generated/sounds:/var/lib/asterisk/sounds/phone:ro
+      - state:/var/lib/asterisk/db
+      # Shared with the notetaker gateway (same user, 1000).
+      - recordings:/recordings
+    healthcheck:
+      test: ["CMD", "asterisk", "-rx", "core show uptime"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    depends_on:
+      init: { condition: service_completed_successfully }
+
+  # Gives the call server's user its volumes.
+  init:
+    image: oss-phone-asterisk:${ASTERISK_VERSION:-22.12.0}
+    restart: "no"
+    user: "0:0"
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["sh", "-c", "chown 1000:1000 /db /recordings && chmod 750 /recordings"]
+    volumes:
+      - state:/db
+      - recordings:/recordings
+
+volumes:
+  state:
+  recordings:
+    name: phone_recordings

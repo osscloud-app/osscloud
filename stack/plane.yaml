@@ -1,0 +1,200 @@
+# Plane project management. Profile: pm.
+# The outer Caddy overwrites X-Forwarded-For with the real client IP before it
+# reaches plane-proxy (caddy/Caddyfile).
+#
+# Plane's bundled proxy routes /, /api, /auth, /spaces, /god-mode, /live and
+# /uploads to bare hostnames, provided as aliases on the `plane` network.
+
+x-plane-env: &plane-env
+  WEB_URL: https://${PM_HOST}
+  CORS_ALLOWED_ORIGINS: https://${PM_HOST}
+  DEBUG: "0"
+  GUNICORN_WORKERS: "1"
+  DATABASE_URL: postgresql://plane:${PLANE_DB_PASSWORD}@postgres:5432/plane
+  REDIS_URL: redis://:${VALKEY_PASSWORD}@valkey:6379/1
+  REDIS_SSL_CERT_REQS: none
+  AMQP_URL: amqp://plane:${PLANE_RABBITMQ_PASSWORD}@plane-mq:5672/plane
+  SECRET_KEY: ${PLANE_SECRET_KEY}
+  LIVE_SERVER_SECRET_KEY: ${PLANE_LIVE_SECRET_KEY}
+  API_BASE_URL: http://api:8000
+  USE_MINIO: "1"
+  MINIO_ENDPOINT_SSL: "0"
+  AWS_REGION: ""
+  AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
+  AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
+  AWS_S3_ENDPOINT_URL: http://plane-minio:9000
+  AWS_S3_BUCKET_NAME: plane-uploads
+  FILE_SIZE_LIMIT: "5242880"
+  API_KEY_RATE_LIMIT: 60/minute
+  AUTHENTICATION_RATE_LIMIT: 10/minute
+  # Number of proxies in front of Django: outer Caddy + plane-proxy.
+  NUM_PROXIES: "2"
+  EMAIL_HOST: ${SMTP_HOST}
+  EMAIL_PORT: ${SMTP_PORT}
+  EMAIL_HOST_USER: ${SMTP_USER}
+  EMAIL_HOST_PASSWORD: ${SMTP_PASSWORD}
+  EMAIL_FROM: ${SMTP_FROM}
+  EMAIL_USE_TLS: "1"
+  # "1" once there's an SMTP password; empty (off) until then.
+  ENABLE_SMTP: ${SMTP_PASSWORD:+1}
+  # Single sign-on through Plane CE's free GitLab login, pointed at
+  # sso-bridge's GitLab facade over Authentik. Plane uses one
+  # base URL for the browser step and its own server-side calls, so it's the
+  # public auth host. Read into Plane's instance settings at first start;
+  # on an existing install, set them in /god-mode → Authentication → GitLab.
+  IS_GITLAB_ENABLED: "1"
+  GITLAB_HOST: https://${AUTH_HOST}/sso-bridge
+  GITLAB_CLIENT_ID: projects
+  GITLAB_CLIENT_SECRET: ${PM_OIDC_SECRET:-}
+
+x-plane: &plane
+  profiles: [pm]
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  plane-web:
+    <<: *plane
+    image: makeplane/plane-frontend:${PLANE_VERSION}
+    mem_limit: 256m
+    # Same server config as the image's, minus its static-file rate limit.
+    volumes: [./stack/plane/web.Caddyfile:/etc/caddy/Caddyfile:ro]
+    networks: { plane: { aliases: [web] } }
+    depends_on: [plane-api]
+
+  plane-space:
+    <<: *plane
+    image: makeplane/plane-space:${PLANE_VERSION}
+    mem_limit: 256m
+    networks: { plane: { aliases: [space] } }
+    depends_on: [plane-api]
+
+  plane-admin:
+    <<: *plane
+    image: makeplane/plane-admin:${PLANE_VERSION}
+    mem_limit: 256m
+    networks: { plane: { aliases: [admin] } }
+    depends_on: [plane-api]
+
+  plane-live:
+    <<: *plane
+    image: makeplane/plane-live:${PLANE_VERSION}
+    mem_limit: 256m
+    environment: *plane-env
+    networks: { default: {}, plane: { aliases: [live] } }
+    depends_on: [plane-api]
+
+  plane-api:
+    <<: *plane
+    image: makeplane/plane-backend:${PLANE_VERSION}
+    # Plane copies its mail settings from the environment into its database
+    # (instance_configurations) only when they're missing. This deletes the
+    # stored SMTP settings first, and the entrypoint's configure_instance
+    # copies them again from the current .env. Plain SQL: Plane's own .delete()
+    # only marks rows deleted, which blocks the copy ("duplicate key"). Mail settings changed in Plane's
+    # admin page are overwritten at each start.
+    command:
+      - /bin/bash
+      - -c
+      - >-
+        set -e; python manage.py wait_for_db; python manage.py wait_for_migrations;
+        python manage.py shell -c "from django.db import connection; connection.cursor().execute(\"DELETE FROM instance_configurations WHERE category = 'SMTP'\")";
+        exec ./bin/docker-entrypoint-api.sh
+    mem_limit: 768m
+    environment: *plane-env
+    volumes: [plane_logs_api:/code/plane/logs]
+    networks: { default: {}, plane: { aliases: [api] } }
+    # Healthy once the API answers on port 8000.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/instances/', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+      plane-mq: { condition: service_healthy }
+      s3: { condition: service_healthy }
+      plane-migrator: { condition: service_completed_successfully }
+
+  plane-worker:
+    <<: *plane
+    image: makeplane/plane-backend:${PLANE_VERSION}
+    # Same as ./bin/docker-entrypoint-worker.sh, but with a fixed number of
+    # Celery processes (the default is one per CPU).
+    command: ["/bin/bash", "-c", "set -e; python manage.py wait_for_db; python manage.py wait_for_migrations; exec celery -A plane worker -l info --concurrency=2"]
+    mem_limit: 512m
+    environment: *plane-env
+    volumes: [plane_logs_worker:/code/plane/logs]
+    networks: { default: {}, plane: {} }
+    depends_on: [plane-api]
+
+  plane-beat-worker:
+    <<: *plane
+    image: makeplane/plane-backend:${PLANE_VERSION}
+    command: ./bin/docker-entrypoint-beat.sh
+    mem_limit: 256m
+    environment: *plane-env
+    volumes: [plane_logs_beat:/code/plane/logs]
+    networks: { default: {}, plane: {} }
+    depends_on: [plane-api]
+
+  plane-migrator:
+    <<: *plane
+    image: makeplane/plane-backend:${PLANE_VERSION}
+    command: ./bin/docker-entrypoint-migrator.sh
+    restart: "no"
+    mem_limit: 512m
+    environment: *plane-env
+    volumes: [plane_logs_migrator:/code/plane/logs]
+    networks: { default: {}, plane: {} }
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+
+  # Celery's queue for Plane's background jobs. No fixed hostname, so each
+  # new container is a new RabbitMQ node with empty queues (the jobs wait
+  # there only seconds): version upgrades need no migration.
+  plane-mq:
+    <<: *plane
+    image: rabbitmq:${RABBITMQ_VERSION}
+    mem_limit: 256m
+    environment:
+      RABBITMQ_DEFAULT_USER: plane
+      RABBITMQ_DEFAULT_PASS: ${PLANE_RABBITMQ_PASSWORD}
+      RABBITMQ_DEFAULT_VHOST: plane
+    volumes:
+      - plane_mq:/var/lib/rabbitmq
+      - ./stack/plane/rabbitmq.conf:/etc/rabbitmq/conf.d/90-plane.conf:ro
+    networks: { default: {}, plane: {} }
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  plane-proxy:
+    <<: *plane
+    image: makeplane/plane-proxy:${PLANE_VERSION}
+    mem_limit: 64m
+    environment:
+      APP_DOMAIN: ${PM_HOST}
+      SITE_ADDRESS: ":80"
+      FILE_SIZE_LIMIT: "5242880"
+      BUCKET_NAME: plane-uploads
+      # Only the outer Caddy (Docker private ranges) may set forwarding headers.
+      TRUSTED_PROXIES: "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
+    networks: { default: {}, plane: {} }
+    depends_on: [plane-web, plane-space, plane-admin, plane-live, plane-api]
+
+networks:
+  plane: {}
+
+volumes:
+  plane_logs_api:
+  plane_logs_worker:
+  plane_logs_beat:
+  plane_logs_migrator:
+  plane_mq:

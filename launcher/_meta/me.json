@@ -1,0 +1,6 @@
+{
+  "username": {{ .Req.Header.Get "X-Authentik-Username" | toJson }},
+  "name": {{ .Req.Header.Get "X-Authentik-Name" | toJson }},
+  "email": {{ .Req.Header.Get "X-Authentik-Email" | toJson }},
+  "groups": {{ without (splitList "|" (.Req.Header.Get "X-Authentik-Groups")) "" | toJson }}
+}
