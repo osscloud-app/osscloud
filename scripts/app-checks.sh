@@ -217,7 +217,7 @@ if [[ " $APPS " == *" notetaker "* ]]; then
   if [ ! -f "$PLATFORM/notetaker/.env" ] || ! nt ps --services --status running 2>/dev/null | grep -qx whisper; then
     line skip notetaker whisper "the notetaker doesn't run on this server"
   else
-    heard=$(nt exec -T whisper sh -c 'cat > /tmp/acme-check.wav && curl -fsS -m 180 -F file=@/tmp/acme-check.wav -F response_format=json http://127.0.0.1:8000/inference; rm -f /tmp/acme-check.wav' \
+    heard=$(nt exec -T whisper sh -c 'cat > /tmp/acme-check.wav && curl -fsS -m 180 -F file=@/tmp/acme-check.wav -F response_format=json http://127.0.0.1:8000/v1/audio/transcriptions; rm -f /tmp/acme-check.wav' \
       < "$PLATFORM/scripts/test/fixtures/acme-check.wav" 2>/dev/null | jq -r '.text // empty' 2>/dev/null | tr -s ' \n' ' ' || true)
     if grep -qi 'acme' <<<"$heard" && grep -qi 'check' <<<"$heard"; then line ok notetaker whisper "heard \"${heard:0:60}\""
     else line FAIL notetaker whisper "heard \"${heard:0:80}\" in the fixture recording"; fi
