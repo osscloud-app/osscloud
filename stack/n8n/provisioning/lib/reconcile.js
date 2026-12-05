@@ -16,9 +16,14 @@
 // earlier sync in attributes.provisioning.<app>.id, else by email.
 const norm = (email) => String(email || '').trim().toLowerCase();
 
+// Adapters that work in another app, and that app's profile: Social's
+// adapter manages its Chat channels.
+const NEEDS = { social: 'chat' };
+
 // Which apps exist (from the app groups) and are switched on in this
 // workspace (COMPOSE_PROFILES), each with its member and admin group names.
-// An app has an adapter if either of its groups names one.
+// An app has an adapter if either of its groups names one. An adapter whose
+// app in NEEDS is off is left out.
 function registry(groups, settings) {
   const apps = {};
   for (const g of groups) {
@@ -33,6 +38,7 @@ function registry(groups, settings) {
   return Object.values(apps)
     .filter((a) => a.adapter)
     .filter((a) => profiles.has(a.app))
+    .filter((a) => !NEEDS[a.adapter] || profiles.has(NEEDS[a.adapter]))
     .filter((a) => !(appSettings[a.app] && appSettings[a.app].paused))
     .map((a) => ({
       ...a,

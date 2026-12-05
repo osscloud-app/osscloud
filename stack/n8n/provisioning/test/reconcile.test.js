@@ -32,11 +32,20 @@ test('registry: an admin group without an adapter still counts; apps with no ada
     { name: 'app-notes', attributes: { provision: { app: 'notes', label: 'Notes', role: 'member' } } },
     { name: 'app-notes-admin', attributes: { provision: { app: 'notes', label: 'Notes', role: 'admin' } } },
   ];
-  const apps = R.registry(gs, { profiles: ['social', 'notes'] });
+  const apps = R.registry(gs, { profiles: ['social', 'notes', 'chat'] });
   assert.deepEqual(apps.map((a) => [a.app, a.adapter]), [['social', 'social']]);
   assert.deepEqual(apps[0].groups, { member: 'app-social', admin: 'app-social-admin' });
   const want = R.desired(apps[0], [user(1, 'admin@example.com', ['app-social-admin']), user(2, 'm@example.com', ['app-social'])]);
   assert.deepEqual(want.map((w) => [w.email, w.role]), [['admin@example.com', 'admin'], ['m@example.com', 'member']]);
+});
+
+test('registry: Social is left out without Chat, kept with it', () => {
+  const gs = [
+    ...groups,
+    { name: 'app-social', attributes: { provision: { app: 'social', label: 'Social', adapter: 'social', role: 'member' } } },
+  ];
+  assert.deepEqual(R.registry(gs, { profiles: ['social', 'pm'] }).map((a) => a.app), ['pm']);
+  assert.deepEqual(R.registry(gs, { profiles: ['social', 'chat'] }).map((a) => a.app), ['chat', 'social']);
 });
 
 test('desired: active internal users in either group; admin wins; others left out', () => {
