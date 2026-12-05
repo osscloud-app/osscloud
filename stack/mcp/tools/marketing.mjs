@@ -607,15 +607,13 @@ export async function campaignsOf(ctx, id) {
 // Marks a saved contact Do Not Contact for email (reason: manual).
 const doNotContact = (ctx, id, why) => ctx.apps.marketing.call('POST', `/api/contacts/${id}/dnc/email/add`, { json: { reason: 3, comments: `Email check: ${why}` } });
 
-// /api/stats/<table> rows matching every [col, value] (equal) or [col, expr, value]
-// (an array value for 'in'), with the total.
+// /api/stats/<table> rows matching every [col, value] (equal) or [col, expr, value],
+// with the total. Values are single values: Mautic fails on a list.
 async function stats(ctx, table, where, n = 1, extra = {}) {
   const query = { limit: n, ...extra };
   where.forEach((w, i) => {
     const [col, expr, val] = w.length === 3 ? w : [w[0], 'eq', w[1]];
-    Object.assign(query, { [`where[${i}][col]`]: col, [`where[${i}][expr]`]: expr });
-    if (Array.isArray(val)) val.forEach((v, j) => { query[`where[${i}][val][${j}]`] = v; });
-    else query[`where[${i}][val]`] = val;
+    Object.assign(query, { [`where[${i}][col]`]: col, [`where[${i}][expr]`]: expr, [`where[${i}][val]`]: val });
   });
   const { body } = await ctx.apps.marketing.call('GET', `/api/stats/${table}`, { query });
   return { total: Number(body && body.total) || 0, rows: vals(body && body.stats) };
@@ -1572,17 +1570,24 @@ export default [
       // Clicks on tracked links in these emails, oldest first.
       const hits = await stats(ctx, 'page_hits', [...scope, ...(e ? [] : [['email_id', 'isNotNull', '']])], 1000,
         { 'order[0][col]': 'date_hit', 'order[0][dir]': 'ASC' });
-      const where = [...scope];
-      if (only) where.push(['is_failed', 0]);
-      if (only === 'opened') where.push(['is_read', 1]);
-      if (only === 'not_opened') where.push(['is_read', 0]);
+      const newest = { 'order[0][col]': 'date_sent', 'order[0][dir]': 'DESC' };
+      let sends;
       if (only === 'clicked') {
-        const leads = [...new Set(hits.rows.map((h) => Number(h.lead_id)).filter(Boolean))].slice(0, 500);
-        if (!leads.length) return { ...(e ? { email_id: e.id, email_name: e.name } : {}), ...(c ? { contact_id: c.id } : {}), time_zone: tz, total: 0, offset, sends: [] };
-        if (!c) where.push(['lead_id', 'in', leads]);
-        if (!e) where.push(['email_id', 'in', [...new Set(hits.rows.map((h) => Number(h.email_id)).filter(Boolean))].slice(0, 500)]);
+        // Each clicked contact and email once, latest click first; one send looked up for each.
+        const pairs = [...new Map(hits.rows.filter((h) => h.lead_id && h.email_id).reverse()
+          .map((h) => [`${h.lead_id}:${h.email_id}`, [Number(h.lead_id), Number(h.email_id)]])).values()];
+        const page = pairs.slice(offset, offset + n);
+        const rows = [];
+        for (let i = 0; i < page.length; i += 10) {
+          const got = await Promise.all(page.slice(i, i + 10).map(([lead, mail]) => stats(ctx, 'email_stats', [['email_id', mail], ['lead_id', lead], ['is_failed', 0]], 1, newest)));
+          rows.push(...got.map((g) => g.rows[0]).filter(Boolean));
+        }
+        sends = { total: pairs.length, rows };
+      } else {
+        const where = [...scope];
+        if (only) where.push(['is_failed', 0], ['is_read', only === 'opened' ? 1 : 0]);
+        sends = await stats(ctx, 'email_stats', where, n, { start: offset, ...newest });
       }
-      const sends = await stats(ctx, 'email_stats', where, n, { start: offset, 'order[0][col]': 'date_sent', 'order[0][dir]': 'DESC' });
 
       const clicksOf = (r) => hits.rows
         .filter((h) => Number(h.lead_id) === Number(r.lead_id) && Number(h.email_id) === Number(r.email_id))
@@ -1607,11 +1612,12 @@ export default [
           ...(clicks.length ? { clicks } : {}),
         };
       });
+      const next = offset + (only === 'clicked' ? n : rows.length);
       return {
         ...(e ? { email_id: e.id, email_name: e.name, subject: e.subject } : {}),
         ...(c ? { contact_id: c.id, contact_email: c.fields?.all?.email || undefined, contact_url: `https://${ctx.apps.marketing.host}/s/contacts/view/${c.id}` } : {}),
         time_zone: tz, total: sends.total, offset, sends: rows,
-        ...(sends.total > offset + rows.length ? { more: `${sends.total - offset - rows.length} more: call again with offset ${offset + rows.length}.` } : {}),
+        ...(sends.total > next ? { more: `${sends.total - next} more: call again with offset ${next}.` } : {}),
         ...(hits.total > hits.rows.length ? { clicks_note: `Only the first ${hits.rows.length} of ${hits.total} clicks were read.` } : {}),
       };
     },

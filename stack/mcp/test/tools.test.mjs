@@ -1702,8 +1702,9 @@ test('marketing_email_activity: per-contact sends, opens and clicks for an email
   assert.deepEqual(whereOf(last(req, 'GET /api/stats/email_stats').query), { email_id: '7', is_failed: '0', is_read: '0' });
 
   r = await run('marketing_email_activity', { email_id: 7, only: 'clicked' });
-  const q = last(req, 'GET /api/stats/email_stats').query;
-  assert.deepEqual([q['where[2][col]'], q['where[2][expr]'], q['where[2][val][0]']], ['lead_id', 'in', '5']);
+  assert.deepEqual([r.total, r.sends.map((s) => s.contact_id), r.sends[0].clicks.length], [1, [5], 2]);
+  assert.deepEqual(whereOf(last(req, 'GET /api/stats/email_stats').query), { email_id: '7', lead_id: '5', is_failed: '0' });
+  assert.ok(!Object.keys(last(req, 'GET /api/stats/email_stats').query).some((k) => /\[val\]\[/.test(k)), 'no list values');
 
   r = await run('marketing_email_activity', { email: 'ann@acme.example' });
   assert.deepEqual([r.contact_id, r.contact_email], [5, 'ann@acme.example']);
