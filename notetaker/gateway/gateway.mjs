@@ -37,7 +37,7 @@
 import { createServer, request as httpRequest } from 'node:http';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync, unlinkSync, readdirSync, statSync, createReadStream, openAsBlob } from 'node:fs';
-import { CALL_ID, parseCall, callStatus, prettyNumber, localDigits, mergeSides, talkStats, SCORECARD_SCHEMA, DEFAULT_PLAYBOOK, scorecardSystem, normalizeScorecard, GUIDE_SCHEMA, GUIDE_SYSTEM, normalizeGuide, PLAYBOOK_MAX, progressSchema, progressSystem, normalizeProgress, callHistory, historyText, progressFromSummary } from './calls.mjs';
+import { CALL_ID, parseCall, callStatus, prettyNumber, localDigits, mergeSides, talkStats, SCORECARD_SCHEMA, DEFAULT_PLAYBOOK, scorecardSystem, normalizeScorecard, GUIDE_SCHEMA, GUIDE_SYSTEM, normalizeGuide, PLAYBOOK_MAX, progressSchema, progressSystem, normalizeProgress, callHistory, historyText, progressFromSummary, NAMES_RULE } from './calls.mjs';
 import { openStore } from './store.mjs';
 import { Readable } from 'node:stream';
 import { connect as netConnect } from 'node:net';
@@ -957,7 +957,9 @@ Write in the language of the call. Be concrete and faithful to what was said: na
 
 Every item has "at": the timestamp of the transcript line where it is said (for a topic, where it starts). Copy it exactly from that line, so a reader who clicks it lands on that moment.
 
-If the transcript has little or no real content (a wrong number, silence, an answering machine), say so in the purpose and leave the lists empty.`;
+If the transcript has little or no real content (a wrong number, silence, an answering machine), say so in the purpose and leave the lists empty.
+
+${NAMES_RULE}`;
 const SUMMARY_SYSTEM =`You write the notes for a recorded business meeting (a Zoom, Google Meet or Teams call), from its transcript, for the staff of the company that recorded it.
 
 The transcript comes from speech recognition, one line per stretch of speech: "[time] Speaker name: words". Speaker names are display names from the meeting. Expect misheard words; read them in context and spell names, companies and products the way they most likely are.
@@ -966,7 +968,9 @@ Write in the language the meeting was held in. Be concrete and faithful to what 
 
 Every item has "at": the timestamp of the transcript line where it is said (for a topic, where it starts). Copy it exactly from that line, so a reader who clicks it lands on that moment.
 
-If the transcript has little or no real content (a test, silence, people waiting), say so in the purpose and leave the lists empty.`;
+If the transcript has little or no real content (a test, silence, people waiting), say so in the purpose and leave the lists empty.
+
+${NAMES_RULE}`;
 
 // Claude's answer → what is kept: times as seconds, snapped to the start of
 // the transcript line at or before them, and nothing past the end.

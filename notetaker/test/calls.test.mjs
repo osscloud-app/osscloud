@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CALL_ID, parseCall, callStatus, prettyNumber, localDigits, countryCode, mergeSides, talkStats, normalizeScorecard, SCORE_AREAS, normalizeGuide, progressSchema, normalizeProgress, callHistory, historyText, scorecardSystem, progressFromSummary } from '../gateway/calls.mjs';
+import { CALL_ID, parseCall, callStatus, prettyNumber, localDigits, countryCode, mergeSides, talkStats, normalizeScorecard, SCORE_AREAS, normalizeGuide, progressSchema, normalizeProgress, callHistory, historyText, scorecardSystem, progressFromSummary, progressSystem, NAMES_RULE } from '../gateway/calls.mjs';
 
 const ID = 'call_acme_20261130201500_17329500001234';
 const details = (over = {}) => JSON.stringify({
@@ -190,4 +190,10 @@ test('normalizeGuide keeps lines for calling again and each step\'s tips', () =>
   assert.deepEqual(s.again, ['We spoke on [day].', 'Is now still good?']);
   assert.deepEqual(s.steps[0].tips, ['Small team: ask who does it today.', 'Then listen.', 'One']);
   assert.deepEqual(s.steps[1].tips, ['Older answer shape.']);
+});
+
+test('call prompts refer to people by name, not he or she', () => {
+  assert.match(NAMES_RULE, /Never use he, she/);
+  assert.ok(scorecardSystem('').includes(NAMES_RULE));
+  assert.ok(progressSystem({ sections: [] }).includes(NAMES_RULE));
 });

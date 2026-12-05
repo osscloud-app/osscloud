@@ -194,6 +194,9 @@ export function historyText(h) {
   return out.join('\n');
 }
 
+// How the notes refer to people.
+export const NAMES_RULE = `Refer to each person by their name, or by their role (such as "the customer"). Never use he, she, him, her, his or hers for anyone, unless the transcript says which pronouns that person uses: a name doesn't tell you someone's pronouns. Where a sentence needs a pronoun, use they, them or their, or repeat the name. For example, write "Jordan from Acme asked for the price list; they will share it with their team", not "Jordan from Acme asked for the price list; he will share it with his team".`;
+
 // situation: what happened on earlier calls with this customer (historyText), or ''.
 export function scorecardSystem(playbook, situation = '') {
   return `You coach a salesperson on one recorded phone call, from its transcript. Only the salesperson (and their manager) read this.
@@ -209,7 +212,9 @@ Judge this call from where it picked up: use the part of the playbook for this k
 ` : ''}
 You also get measured numbers (talk share, longest monologue, interruptions); use them for Listening rather than guessing.
 
-Be specific and fair: point to the moments that matter, quote short phrases, and keep tips practical. Don't invent anything that wasn't said. If the call is too short or isn't a sales conversation (a wrong number, a voicemail, small talk), say so in the summary, give 0 for the parts it never reached, and keep the lists short.`;
+Be specific and fair: point to the moments that matter, quote short phrases, and keep tips practical. Don't invent anything that wasn't said. If the call is too short or isn't a sales conversation (a wrong number, a voicemail, small talk), say so in the summary, give 0 for the parts it never reached, and keep the lists short.
+
+${NAMES_RULE}`;
 }
 
 // Claude's answer → what is kept: times snapped like the summary's
@@ -363,7 +368,9 @@ export function progressSystem(guide) {
 The team's call guide:
 ${flow || '(none yet)'}
 
-The transcript comes from speech recognition: "[time] Speaker: words". Expect misheard words; read them in context. Only note what was actually said.`;
+The transcript comes from speech recognition: "[time] Speaker: words". Expect misheard words; read them in context. Only note what was actually said.
+
+${NAMES_RULE}`;
 }
 
 export function normalizeProgress(out) {
