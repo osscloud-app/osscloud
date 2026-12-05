@@ -97,7 +97,7 @@ async function main() {
     const planned = await sync.plan(null, [{ json: {} }], deps);
     const lists = [];
     for (const p of planned) {
-      if (['calcom', 'documenso', 'plane', 'twenty'].includes(p.json.adapter)) {
+      if (['calcom', 'documenso', 'kener', 'plane', 'twenty'].includes(p.json.adapter)) {
         lists.push({ json: { app: p.json.app, status: 'error', note: 'database adapter: only runs inside n8n' } });
         continue;
       }

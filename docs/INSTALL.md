@@ -38,7 +38,7 @@ Everything below is what the prompt works from. Click a section to open it: what
 <summary><b>What you need first</b></summary>
 
 - **This repository's address**, and the release to run: the newest release tag (`r…`), see [UPDATES.md](UPDATES.md).
-- **A server:** one Ubuntu VPS in the region or country the data must stay in ([R1](REQUIREMENTS.md)). 16 GB of RAM for every app, 8 GB for five apps or fewer. It needs the `ubuntu` user with sudo and your SSH key, as most providers set it up.
+- **A server:** one Ubuntu VPS in the region or country the data must stay in ([R1](REQUIREMENTS.md)). 16 GB of RAM for every app, 8 GB for five apps or fewer. It needs the `ubuntu` user with sudo and your SSH key, as most providers set it up. If the provider emailed a password instead, step 2 adds your key.
 - **A domain on Cloudflare** for `<base>`, and a **Cloudflare API token** with Zone:Read and DNS:Edit, limited to that zone and to the server's IPv4 and IPv6 addresses.
 - **A Tailscale account** (the free plan works). Admin pages and SSH are reachable only over it.
 - **Two email addresses of your own:** one for Let's Encrypt's notices (`ACME_EMAIL`), and the platform admin's (`PLATFORM_ADMIN_EMAIL`, the workspace's `akadmin` account).
@@ -46,7 +46,7 @@ Everything below is what the prompt works from. Click a section to open it: what
 - **From the company:**
   - the company admin's name and email;
   - its own domain, if the public pages (signing, invoices, booking) should use it, and access to add DNS records there;
-  - a sending account in its own name, Amazon SES or another SMTP provider, with a verified sending subdomain ([OWN-ACCOUNTS.md](OWN-ACCOUNTS.md#1-email-sending));
+  - a sending account in its own name, Amazon SES or another SMTP provider, with a verified sending subdomain ([OWN-ACCOUNTS.md](OWN-ACCOUNTS.md#1-email-sending)). It can come later: without it the workspace sends no email (step 9);
   - its time zone, as an IANA name such as `America/New_York`.
 
 </details>
@@ -59,11 +59,21 @@ Run the commands from this repository on your computer unless a step says "on th
 ### Once per server
 
 1. **DNS.** In Cloudflare, add `server.<base>` with the server's IPv4 (A) and IPv6 (AAAA), set to **DNS only**. If this server hosts the hub, add `hub.<base>` the same way. The workspaces' own records come later, from step 7.
-2. **Prepare the server:** packages, Docker, automatic security updates, swap, key-only SSH and Tailscale. Connect once with `ssh ubuntu@<public IP>` to accept the server's key, then:
+2. **Prepare the server:** packages, Docker, automatic security updates, swap, key-only SSH and Tailscale. Connect once with `ssh ubuntu@<public IP>` to accept the server's key.
+
+   If the provider emailed a password and put no SSH key on the server, sign in with the password first. Some providers' passwords have expired by then, and the server asks for a new one:
+   ```bash
+   ssh -o PubkeyAuthentication=no ubuntu@<public IP>
+   ```
+   Then add your key, with the new password:
+   ```bash
+   ssh-copy-id -o PubkeyAuthentication=no ubuntu@<public IP>
+   ```
+   Then:
    ```bash
    ssh ubuntu@<public IP> 'bash -s -- base server.<base>' < scripts/server-setup.sh
    ```
-   It waits at a Tailscale login link. Open it and approve the server, then turn off its key expiry in the Tailscale admin console (Machines → the server → Disable key expiry). Security updates may restart the server at 04:00 UTC; to pick another time, put `REBOOT_AT=03:00` before `bash` in the command.
+   It waits at a Tailscale login link. Open it and approve the server, then turn off its key expiry in the Tailscale admin console (Machines → the server → Disable key expiry). If it ends by saying the updates need a restart, run `ssh ubuntu@<server> sudo reboot` and wait a minute before step 3. Security updates may restart the server at 04:00 UTC; to pick another time, put `REBOOT_AT=03:00` before `bash` in the command.
 3. **Firewall**, over Tailscale. Ports 80 and 443 open to everyone, SSH only over Tailscale, plus the workspace's Chat calls port (8443):
    ```bash
    ssh ubuntu@<server> 'bash -s -- lock 8443' < scripts/server-setup.sh
@@ -82,7 +92,7 @@ Run the commands from this repository on your computer unless a step says "on th
    ```
    - `ACME_EMAIL`: your email for Let's Encrypt's notices.
    - `PLATFORM_ADMIN_EMAIL`: the platform admin's email.
-   - `HUB_HOST`: `hub.<base>` if this server hosts the hub; otherwise empty it with `ssh <server> 'cd /opt/oss && scripts/set-key.sh --edge --off HUB_HOST'`.
+   - `HUB_HOST`: `hub.<base>` if this server hosts the hub; otherwise empty it with `ssh <server> 'cd /opt/oss && scripts/set-key.sh --edge --off HUB_HOST'`. At most one server hosts the hub ([SERVERS.md](SERVERS.md)). A first server can also run without one: leave `HUB_HOST` empty, and each workspace is reached at `https://apps.<id>.<base>`.
    - `EDGE_HOST`: only if the server's name isn't `server.<base>`.
 
    Then the Cloudflare token, from your clipboard:
@@ -101,9 +111,9 @@ Run the commands from this repository on your computer unless a step says "on th
    ```
    - `acme` is the workspace's id, `--name` the company's name.
    - `--company-domain` puts the public pages on the company's own domain (`sign.`, `billing.`, `book.`, `go.`), and mail goes out from `<mail subdomain>.<company domain>`. Leave it out to keep everything under `<base>`.
-   - `--profiles` picks the apps. Leave it out for every app; `flows` is needed for the People page.
+   - `--profiles` picks the apps. Left out, the workspace gets the nine in `COMPOSE_PROFILES` of `.env.example`. `all` adds the status page, help desk, Social, Tables, Deal rooms and Links; `all,assistant` adds the Claude assistant as well. `flows` is needed for the People page.
    - `--time-zone` is an IANA name; n8n, Email marketing, the help desk and the notetaker use it. The default is `UTC`.
-   - On a server that doesn't host the hub, add `--base <base>`.
+   - On a server that doesn't host the hub (`HUB_HOST` empty), add `--base <base>`.
    - `scripts/new-workspace.sh --help` lists the rest (`--short`, `--brand-color`, `--ring`).
 
    It creates `/srv/workspaces/acme` with fresh secrets and the DNS records under `<base>`, starts every app, sets up the apps that need it, makes the admin accounts and adds the workspace to the front door. It's safe to re-run with the same options. It ends with a **Next** list for this workspace.
@@ -123,6 +133,7 @@ Run the commands from this repository on your computer unless a step says "on th
    ```bash
    ssh <server> 'cd /srv/workspaces/acme && scripts/setup-provisioning.sh'
    ```
+   Without a login the workspace runs with mail off: the apps send no email, and `setup-provisioning.sh` reports "mail off (no SMTP password)". This suits a trial or a demo. Do this step whenever the login arrives.
 10. **Sign's certificate**, if the company uses Sign: before the first real document, replace the self-signed one the workspace starts with: [apps/sign.md](apps/sign.md).
 11. **The company admin's sign-in link**, valid 24 hours. Run it yourself in your own terminal, so the link stays out of the chat:
     ```bash

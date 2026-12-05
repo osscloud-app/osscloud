@@ -9,6 +9,13 @@ services:
     volumes:
       - ./stack/local-ca/root.crt:/etc/stack-ca/root.crt:ro
 
+  # The status page fetches Authentik's OIDC discovery and tokens server-side.
+  status:
+    environment:
+      NODE_EXTRA_CA_CERTS: /etc/stack-ca/root.crt
+    volumes:
+      - ./stack/local-ca/root.crt:/etc/stack-ca/root.crt:ro
+
   # Cal.com is amd64-only; on Apple silicon it runs under Rosetta (Colima:
   # `colima start --vz-rosetta`; Docker Desktop: its Rosetta setting). The
   # limit adds ~0.5 GB to stack/calcom.yaml's 2g for Rosetta.

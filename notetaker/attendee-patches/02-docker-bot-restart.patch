@@ -1,5 +1,19 @@
+diff --git a/bots/bot_controller/bot_controller.py b/bots/bot_controller/bot_controller.py
+index 83f04fd6..33b72e4b 100644
+--- a/bots/bot_controller/bot_controller.py
++++ b/bots/bot_controller/bot_controller.py
+@@ -2225,7 +2225,8 @@ class BotController:
+                 return
+ 
+             launch_bot_method = settings.LAUNCH_BOT_METHOD
+-            if launch_bot_method != "kubernetes":
++            # oss-notetaker patch: Docker mode also relaunches the bot (restart_bot_pod).
++            if launch_bot_method not in ("kubernetes", "docker-compose-multi-host"):
+                 BotEventManager.create_event(
+                     bot=self.bot_in_db,
+                     event_type=BotEventTypes.FATAL_ERROR,
 diff --git a/bots/tasks/restart_bot_pod_task.py b/bots/tasks/restart_bot_pod_task.py
-index fab7136..802ddf8 100644
+index fab71362..802ddf85 100644
 --- a/bots/tasks/restart_bot_pod_task.py
 +++ b/bots/tasks/restart_bot_pod_task.py
 @@ -1,4 +1,5 @@
@@ -34,7 +48,7 @@ index fab7136..802ddf8 100644
      try:
          config.load_incluster_config()
 diff --git a/bots/tasks/run_bot_in_ephemeral_container_task.py b/bots/tasks/run_bot_in_ephemeral_container_task.py
-index d12bd62..b992735 100644
+index d12bd62e..b992735c 100644
 --- a/bots/tasks/run_bot_in_ephemeral_container_task.py
 +++ b/bots/tasks/run_bot_in_ephemeral_container_task.py
 @@ -107,6 +107,15 @@ def run_bot_in_ephemeral_container(self, bot_id: int):

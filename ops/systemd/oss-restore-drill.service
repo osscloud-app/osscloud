@@ -1,0 +1,12 @@
+[Unit]
+Description=Weekly restore drill of every OSS workspace's newest backup (scripts/restore-drill.sh)
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=@PLATFORM@/scripts/restore-drill.sh --chat
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=3h

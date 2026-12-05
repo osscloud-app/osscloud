@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Install the nightly backup and the 5-minute health watch on this server
-# (systemd timers). Run from the platform checkout; safe to re-run.
+# Install the nightly backup, the 5-minute health watch, the nightly read-only
+# app checks and the weekly restore drill on this server (systemd timers).
+# Run from the platform checkout, as the user that owns it; safe to re-run.
 #
 #   scripts/install-ops.sh
 #   BACKUP_AT=09:30 scripts/install-ops.sh   back up at another time (UTC)
@@ -26,8 +27,10 @@ else
   echo "wrote /etc/oss-backup.env (new RESTIC_PASSWORD: copy it to your password manager)"
 fi
 
-for unit in oss-backup.service oss-backup.timer oss-watch.service oss-watch.timer; do
-  sed "s#@PLATFORM@#$PLATFORM#g" "ops/systemd/$unit" | sudo install -m 644 /dev/stdin "/etc/systemd/system/$unit"
+OWNER=$(stat -c %U "$PLATFORM")
+for unit in oss-backup.service oss-backup.timer oss-watch.service oss-watch.timer \
+            oss-checks.service oss-checks.timer oss-restore-drill.service oss-restore-drill.timer; do
+  sed "s#@PLATFORM@#$PLATFORM#g; s#@USER@#$OWNER#g" "ops/systemd/$unit" | sudo install -m 644 /dev/stdin "/etc/systemd/system/$unit"
 done
 if [ -n "${BACKUP_AT:-}" ]; then
   [[ "$BACKUP_AT" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { echo "BACKUP_AT must be HH:MM (UTC)" >&2; exit 1; }
@@ -46,6 +49,6 @@ if ls /etc/oss-standby/*.env >/dev/null 2>&1; then
   sudo systemctl enable oss-standby-guard.service >/dev/null
 fi
 sudo systemctl daemon-reload
-sudo systemctl enable --now oss-backup.timer oss-watch.timer >/dev/null
+sudo systemctl enable --now oss-backup.timer oss-watch.timer oss-checks.timer oss-restore-drill.timer >/dev/null
 sudo systemctl restart oss-backup.timer   # picks up a changed time
-systemctl list-timers 'oss-*' --no-pager | head -4
+systemctl list-timers 'oss-*' --no-pager | head -6

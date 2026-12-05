@@ -5,7 +5,8 @@
 #
 # 1. Postgres: the "teable" role and database (made by initdb, or here if
 #    missing).
-# 2. Starts Teable and its Redis.
+# 2. Starts Teable and its Redis, and waits for AUTH_HOST to answer over
+#    HTTPS from Teable's container.
 # 3. Authentik: the Tables groups and the Tables service account (type
 #    service account, so the People page doesn't list it) bound to the
 #    Tables sign-in application.
@@ -135,6 +136,17 @@ done
 for _ in $(seq 1 60); do healthy teable && break; sleep 3; done
 healthy teable || { dc logs --tail 30 teable >&2; die "Teable didn't come up (logs above)"; }
 note "Teable is up"
+
+# The sign-in below reaches AUTH_HOST through the front door. Waits up to
+# 5 minutes for it to answer with a valid certificate.
+echo "Waiting for https://$AUTH_HOST..."
+auth_ok=0
+for _ in $(seq 1 30); do
+  dc exec -T teable node -e 'fetch("https://" + process.argv[1] + "/", { redirect: "manual", signal: AbortSignal.timeout(10000) }).then(() => process.exit(0), () => process.exit(1))' "$AUTH_HOST" 2>/dev/null && { auth_ok=1; break; }
+  sleep 10
+done
+[ "$auth_ok" = 1 ] || die "https://$AUTH_HOST doesn't answer with a valid certificate from Teable's container yet. Check the workspace is in the front door (edge/workspaces.list, scripts/edge-sync.sh) and its certificate is issued, then re-run this script."
+note "$AUTH_HOST answers"
 
 echo "Service account, space and API token..."
 company=$(env_get COMPANY_NAME)

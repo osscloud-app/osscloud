@@ -14,6 +14,9 @@
 #   --manual-done    the releases' manual steps were done by hand
 #   --skip-backup    only for a test workspace: no backups, so an app that
 #                    fails its checks goes back to its old version without its data
+#   --checks         after each app, also run scripts/app-checks.sh for it
+#                    (sign-in, read, write, jobs, logs); on by default when
+#                    RELEASE_RING=canary; --no-checks turns it off
 #   --timeout 600    seconds to wait for an app's containers to be healthy
 #   --blueprint-timeout 2400
 #                    seconds to wait for Authentik's blueprints (a big one
@@ -42,15 +45,15 @@
 #        --only <id> --app <app>); if that fails, it starts again as it was and
 #        the upgrade stops
 #     c. docker compose up -d --no-deps <its services>; its checks: containers
-#        healthy, its hosts answering
+#        healthy, its hosts answering, and with --checks scripts/app-checks.sh
 #     d. checks failed: its databases and volumes are restored from the copy,
 #        it is held on the old release (a hold line in .env for each version
 #        only it uses; its services run from a checkout of the old release in
 #        .held/<app>), checked again, and the upgrade stops. Apps already done
 #        stay upgraded; apps not reached stay as they were.
-#  5. the workspace Caddy reloaded; services no app started yet are started and
-#     ones no longer defined removed; the releases' setup scripts (each once,
-#     in release order) and restarts
+#  5. the workspace Caddy reloaded; services without a container yet are
+#     started and containers of services no longer defined removed; the
+#     releases' setup scripts (each once, in release order) and restarts
 #  6. Authentik's custom blueprints applied from the current files
 #  7. smoke test: every container healthy, every host of the workspace
 #     answering through the front door
@@ -66,15 +69,17 @@ BACKUP_DIR=${BACKUP_DIR:-/var/backups/oss}
 die() { echo "upgrade: $*" >&2; exit 1; }
 say() { printf '\n== %s\n' "$*"; }
 
-[ $# -ge 2 ] || { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+[ $# -ge 2 ] || { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
 ID=$1; TAG=$2; shift 2
-PLAN=0; YES=0; MANUAL_DONE=0; BACKUP=1; TIMEOUT=600; BP_TIMEOUT=2400; BP_GRACE=${BP_GRACE:-120}
+PLAN=0; YES=0; MANUAL_DONE=0; BACKUP=1; CHECKS=""; TIMEOUT=600; BP_TIMEOUT=2400; BP_GRACE=${BP_GRACE:-120}
 while [ $# -gt 0 ]; do
   case "$1" in
     --plan) PLAN=1 ;;
     --yes) YES=1 ;;
     --manual-done) MANUAL_DONE=1 ;;
     --skip-backup) BACKUP=0 ;;
+    --checks) CHECKS=1 ;;
+    --no-checks) CHECKS=0 ;;
     --timeout) TIMEOUT=${2:?}; shift ;;
     --blueprint-timeout) BP_TIMEOUT=${2:?}; shift ;;
     *) die "unknown option $1" ;;
@@ -424,7 +429,17 @@ dependents() {
     | while read -r d; do if [[ $running == *" $d "* ]]; then echo "$d"; fi; done | tr '\n' ' ' | sed 's/ $//'
 }
 # app_checks <app>: prints a line per check; fails if any failed.
-app_checks() { app_basic_checks "$1" "$TIMEOUT"; }
+[ -n "$CHECKS" ] || { [ "$(env_get RELEASE_RING || true)" = canary ] && CHECKS=1 || CHECKS=0; }
+app_checks() {
+  app_basic_checks "$1" "$TIMEOUT" || return 1
+  [ "$CHECKS" = 1 ] || return 0
+  "$PLATFORM/scripts/app-checks.sh" "$ID" --app "$1"
+}
+# Before an app stops: its log error rate and n8n's active workflows, for its checks after.
+app_baseline() {
+  [ "$CHECKS" = 1 ] || return 0
+  "$PLATFORM/scripts/app-checks.sh" "$ID" --app "$1" --save-baseline --read-only >/dev/null 2>&1 || true
+}
 not_reached() { # not_reached <app>: the apps after it
   local a seen=0 out=""
   for a in $TODO; do [ "$seen" = 1 ] && out+="$a "; [ "$a" = "$1" ] && seen=1; done
@@ -465,6 +480,7 @@ upgrade_app() { # upgrade_app <app>
   done
   stop=${stop% }
   # a. down, with the Updating page on its hosts
+  app_baseline "$app"
   MAINT_HOSTS=$hosts
   # shellcheck disable=SC2086
   [ -z "$hosts" ] || maint_on $hosts
@@ -534,8 +550,14 @@ STEP="start"
 say "start"
 caddy_reload
 echo "workspace Caddy reloaded"
-# Services no app above started, and services no longer defined.
-dc up -d --no-recreate --remove-orphans
+# Services that have no container yet, and containers of services no longer defined.
+new=$(comm -23 <(dc config --services | sort) <(dc ps -a --services | sort) | tr '\n' ' ')
+# shellcheck disable=SC2086
+[ -z "${new// /}" ] || { echo "starting $new"; dc up -d --no-deps $new; }
+gone=$(docker ps -a --filter "label=com.docker.compose.project=$PROJECT" --format '{{.Label "com.docker.compose.service"}} {{.Names}}' \
+  | awk -v keep=" $(dc config --services | tr '\n' ' ') " 'index(keep, " " $1 " ") == 0 { print $2 }')
+# shellcheck disable=SC2086
+[ -z "$gone" ] || { echo "removing $(echo $gone)"; docker rm -f $gone >/dev/null; }
 
 STEP="setup"
 for s in $SETUP; do

@@ -1,7 +1,8 @@
 # Upgrade safety
 
-How an upgrade moves a workspace one app at a time, and how to put one app
-back. The release model and rings are in [UPDATES.md](UPDATES.md).
+How an upgrade moves a workspace one app at a time, how to put one app back,
+and the checks that show each app still works. The release model and rings
+are in [UPDATES.md](UPDATES.md).
 
 ## The apps
 
@@ -62,7 +63,8 @@ upgraded on their own; only the checks use them.
       for every table of its database. If the copy fails, the app starts
       again as it was and the upgrade stops.
    3. `docker compose up -d --no-deps <its services>`, then its checks: its
-      containers healthy and its hosts answering.
+      containers healthy, its hosts answering, and with `--checks` its full
+      app checks (below).
    4. **If a check fails**, the app goes back:
       - its databases, volumes and buckets are loaded from its copy (a
         bucket with `mc mirror --overwrite --remove`, so objects written
@@ -77,7 +79,7 @@ upgraded on their own; only the checks use them.
 
       Apps already done stay upgraded; apps not reached keep running as they
       were. Other apps' containers aren't restarted.
-5. **After the last app:** Caddy reloads; services no app started yet start,
+5. **After the last app:** Caddy reloads; services without a container yet start,
    services no longer defined are removed; then the release notes' setup
    scripts and restarts, Authentik's blueprints and the smoke test, as before.
    A setup script runs only when the workspace has every app whose `setup`
@@ -111,6 +113,107 @@ touched. To end the hold, delete the hold lines and run the upgrade again.
 
 `scripts/rollback-workspace.sh <id>` (the whole workspace) works as before;
 it also removes `.held/` checkouts.
+
+## App checks
+
+```bash
+scripts/app-checks.sh acme                  # every app
+scripts/app-checks.sh acme --app crm        # one app
+scripts/app-checks.sh acme --read-only      # no throwaway writes
+```
+
+One line per scenario, `ok`, `FAIL` or `skip`, then `RESULT`. Exit code 1 if
+any failed. For each app:
+
+- **containers**: running and healthy.
+- **jobs**: its background services running (Authentik's worker, the CRM's
+  worker, Projects' workers, Email marketing's cron and worker).
+- **logs**: error lines in the 10 minutes after each service started,
+  compared with the rate saved by `--save-baseline` (the upgrade saves it
+  just before it stops the app).
+- **sign-in**: the check user signs in through Authentik, headless, and
+  follows the app's own sign-in until the app has a session.
+- **read**, then **write+delete**: through the assistant's own tools (the
+  code in `stack/mcp/tools`), something is read, then a throwaway record is
+  made and deleted again. `--read-only` skips the writes. An app the
+  assistant has no key for yet (the keys made by hand in the CRM, Projects,
+  Sign and the status page) is skipped with that reason, as is Social until
+  the check user connects it.
+
+And per app:
+
+| App | Also checked |
+|---|---|
+| Authentik | custom blueprints applied from the current files; hosts behind the sign-in gate redirect to it without a session; an attribute of the check user set and removed |
+| n8n (`flows`) | the workflows active at the last `--save-baseline` still active; a provisioning plan (`stack/n8n/provisioning/dev/cli.js plan`: what a sync would do, changing nothing) |
+| Projects (`pm`) | an issue's activity appears, written by the worker from RabbitMQ |
+| Booking | a booking made and cancelled |
+| Vault | Vaultwarden's own single sign-on through Authentik, up to a vault token; with the vault check account, the `bw` CLI signs in with the account's API key, unlocks it, and an item is made and deleted |
+| Data | an s3 bucket and object written, read back and deleted |
+| Links | a short link redirects and the click is counted |
+| Assistant | an OAuth sign-in through Authentik, then the MCP server lists its tools |
+| Deal rooms | a library item made and deleted; in a workspace with a test mailbox (mailpit), the rooms end-to-end run (`stack/rooms/e2e/run.mjs`) |
+| Phone | the workspace's lines registered with the carrier; the echo test answers |
+| Notetaker | Whisper transcribes `scripts/test/fixtures/acme-check.wav` |
+
+The sign-in uses a check user, `oss-checks` ("Upgrade checks",
+`checks@<DOMAIN>`), in every `app-*` group. Its password is set anew for each
+run through Authentik's shell and never stored. Provisioning gives it
+accounts like anyone else's. Make it with:
+
+```bash
+scripts/app-checks.sh acme --setup-user
+```
+
+Without it, the sign-in scenarios are skipped.
+
+### During upgrades
+
+`scripts/upgrade-workspace.sh --checks` runs `app-checks.sh --app <app>` after
+each app's upgrade; a failure puts the app back like any failed check. It is
+on by default for a workspace with `RELEASE_RING=canary`; `--no-checks` turns
+it off there.
+
+## The canary workspace
+
+A throwaway workspace with every app, `RELEASE_RING=canary`. Fill it with
+made-up data and the check accounts:
+
+```bash
+scripts/seed-canary.sh canary
+```
+
+It makes the check user, runs provisioning so it gets its app accounts, and
+adds made-up Acme and Globex records through the assistant's tools: companies, people and an opportunity, a Chat post, a client
+and a draft invoice, an issue, contacts and a segment, a base with a table, a
+short link, a room and a social idea. It makes the check user a member in
+Social, and registers its vault account (invited by provisioning) with a
+master password; that account's email and password go into the workspace's
+`.env` (`CHECKS_VAULT_EMAIL`, `CHECKS_VAULT_PASSWORD`). Run it again and it
+adds the records again. It refuses a workspace outside the canary ring unless
+`--force`.
+
+## Timers
+
+`scripts/install-ops.sh` installs, besides the backup and the watch:
+
+- **`oss-checks.timer`**, every night: `scripts/app-checks.sh --all
+  --read-only --chat`. A failure posts the failed lines to the workspace's
+  Chat webhook (`CHECKS_CHAT_WEBHOOK` in its `.env`, else
+  `STATUS_MATTERMOST_WEBHOOK`).
+- **`oss-restore-drill.timer`**, every Sunday: `scripts/restore-drill.sh
+  --chat` restores the newest nightly backup's database dumps of every
+  workspace into scratch Postgres and MySQL containers and counts each
+  database's rows. It fails when a dump is missing or doesn't load, or a
+  database with rows comes back empty, and posts to `DRILL_CHAT_WEBHOOK` in
+  `/etc/oss-backup.env`.
+
+Run either by hand:
+
+```bash
+scripts/app-checks.sh --all --read-only
+sudo scripts/restore-drill.sh acme
+```
 
 ## Testing
 

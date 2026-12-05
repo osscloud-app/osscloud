@@ -54,7 +54,7 @@ Ask before anything that sends, publishes or deletes, including any incident or 
 <details>
 <summary><b>Server steps</b></summary>
 
-In the workspace folder on the server:
+In the workspace folder on the server. In a workspace created with `status` (or `all`) in `--profiles`, `scripts/new-workspace.sh` has done steps 1 to 4; carry on at step 5.
 
 1. Run `scripts/gen-secrets.sh --add-missing`. It appends the status page's settings and fresh secrets to `.env`. Then add `status` to `COMPOSE_PROFILES` in `.env`, and set `STATUS_HOST` only if it isn't the default.
 2. Run `docker compose up -d --no-deps authentik-server authentik-worker`, so Authentik picks up the status page's sign-in client (`--no-deps` keeps Postgres from restarting for its new initdb setting).

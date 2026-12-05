@@ -4,6 +4,8 @@ TryPost plans and publishes posts on X, LinkedIn (profiles and pages), Facebook 
 
 ## Switch it on (per workspace)
 
+`scripts/new-workspace.sh` does steps 1, 3 and 4 itself when `--profiles` includes `social` (or `all`), with `--admin-email` as the owner. To add the AI keys of step 2 afterwards, store them, then run `scripts/setup-social.sh` again.
+
 1. Add `social` to `COMPOSE_PROFILES` in `.env`, then run `scripts/gen-secrets.sh --add-missing`.
 2. Optional: store the company's Anthropic key as `SOCIAL_ANTHROPIC_API_KEY` for the AI writer, the weekly posts and Claude in Social approvals, and an OpenAI key as `SOCIAL_OPENAI_API_KEY` for AI pictures (see "Brand voice and branded images"). Copy each key to the clipboard, then run:
 

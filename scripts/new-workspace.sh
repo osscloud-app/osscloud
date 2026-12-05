@@ -19,8 +19,11 @@
 #                               the workspace's .env, else "mail")
 #   --short-domain acme.link    Links' short links on this domain (links profile;
 #                               default l.<id>.<base>)
-#   --profiles crm,chat,...     apps to run (default: all, as in .env.example;
-#                               "core" = only sign-in and the launcher)
+#   --profiles crm,chat,...     apps to run (default: COMPOSE_PROFILES in
+#                               .env.example, nine apps; "all" = those plus
+#                               status, helpdesk, social, tables, rooms and
+#                               links; add assistant by name; "core" = only
+#                               sign-in and the launcher)
 #   --dir /srv/workspaces       where workspaces live (default: $WORKSPACES_DIR, else
 #                               /srv/workspaces, else ../workspaces next to this checkout)
 #   --edge server.example.com   DNS name of this server (default: EDGE_HOST in
@@ -36,16 +39,16 @@
 #
 # Steps: clone this checkout to <dir>/<id>, write .env (fresh secrets plus the
 # workspace's names and hosts), create the DNS records on Cloudflare (CNAMEs
-# to --edge; production only), start the stack, set up Mautic and Chat's
-# plugin, add the workspace to edge/workspaces.list and update the front
-# door. Safe to re-run:
+# to --edge; production only), start the stack, add the workspace to
+# edge/workspaces.list and update the front door, then set up the apps.
+# Safe to re-run:
 # it keeps an existing clone and .env and redoes the rest.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PLATFORM=$(pwd)
 
 die() { echo "error: $*" >&2; exit 1; }
-usage() { sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-1}"; }
+usage() { sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-1}"; }
 
 [ $# -ge 1 ] || usage
 case "$1" in -h|--help) usage 0 ;; esac
@@ -93,6 +96,11 @@ fi
 [ -z "$CDOMAIN" ] || [[ "$CDOMAIN" =~ $host_re ]] || die "bad --company-domain: $CDOMAIN"
 [ -z "$MAILSUB" ] || [[ "$MAILSUB" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || die "bad --mail-subdomain: $MAILSUB"
 [ -z "$PROFILES" ] || [[ "$PROFILES" =~ ^[a-z,]+$ ]] || die "bad --profiles: $PROFILES"
+# "all" may be combined with other profiles, e.g. all,assistant.
+case ",$PROFILES," in *,all,*)
+  rest=$(printf '%s' ",$PROFILES," | sed -e 's/,all,/,/g' -e 's/^,//' -e 's/,$//')
+  PROFILES="crm,chat,booking,flows,sign,invoice,pm,marketing,vault,status,helpdesk,social,tables,rooms,links${rest:+,$rest}" ;;
+esac
 DOMAIN="$ID.$BASE"
 EDGE=${EDGE:-$(edge_get EDGE_HOST || true)}
 EDGE=${EDGE:-server.$BASE}
@@ -276,9 +284,20 @@ if [ "$START" = 0 ]; then
   exit 0
 fi
 
-# 4) Start the stack, then Mautic's one-time setup.
+# 4) Start the stack, add it to the front door, then Mautic's one-time setup.
 echo "starting the stack (first start pulls images and can take several minutes)..."
 (cd "$WS" && docker compose up -d --quiet-pull)
+
+# Front door: list it (replacing any earlier line for this id) and apply,
+# before the setups below that reach the workspace's own names over HTTPS.
+list=edge/workspaces.list
+touch "$list"
+tmp=$(mktemp)
+awk -v id="$ID" '$1 != id' "$list" > "$tmp"
+printf '%-6s %-6s %s%s\n' "$ID" "$ID" "$DOMAIN" "${EXTRA:+  $EXTRA}" >> "$tmp"
+cat "$tmp" > "$list"; rm -f "$tmp"
+scripts/edge-sync.sh
+
 if (cd "$WS" && docker compose config --services) | grep -x mautic-web >/dev/null; then
   echo "waiting for Mautic, then setting it up..."
   for _ in $(seq 1 60); do
@@ -323,6 +342,28 @@ else
   echo "note: no \"flows\" profile, so no provisioning: app accounts must be made by hand in each app." >&2
 fi
 
+# 5b1) Apps that need Chat's team and provisioner account from provisioning:
+#      Social (its key pair, owner and workflows), the status page and Deal
+#      rooms.
+if (cd "$WS" && docker compose config --services) | grep -x social >/dev/null; then
+  "$WS/scripts/setup-social.sh" || echo "note: Social isn't set up; re-run $WS/scripts/setup-social.sh --admin-email <the workspace admin's email>." >&2
+fi
+if (cd "$WS" && docker compose config --services) | grep -x rooms >/dev/null; then
+  "$WS/scripts/setup-rooms.sh" || echo "note: Deal rooms isn't set up; re-run $WS/scripts/setup-rooms.sh." >&2
+fi
+# The status page, then provisioning again and an n8n restart so People's
+# roles reach it; waits up to 3 minutes for n8n to answer again.
+if (cd "$WS" && docker compose config --services) | grep -x status >/dev/null; then
+  if "$WS/scripts/setup-status.sh" && "$WS/scripts/setup-provisioning.sh" && (cd "$WS" && docker compose restart n8n >/dev/null); then
+    for _ in $(seq 1 60); do
+      (cd "$WS" && docker compose exec -T n8n wget -qO- http://localhost:5678/healthz) >/dev/null 2>&1 && break
+      sleep 3
+    done
+  else
+    echo "note: the status page isn't set up; re-run $WS/scripts/setup-status.sh, then setup-provisioning.sh and docker compose restart n8n." >&2
+  fi
+fi
+
 # 5b2) Chat: the Celebrations channel and bot the launcher posts wins to.
 if (cd "$WS" && docker compose config --services) | grep -x mattermost >/dev/null; then
   "$WS/scripts/setup-celebrations.sh" || echo "note: the Celebrations channel isn't set up; re-run $WS/scripts/setup-celebrations.sh." >&2
@@ -338,16 +379,7 @@ fi
 #     People > Branding. Nothing to do without one.
 "$WS/scripts/setup-brand.sh" || echo "note: the brand isn't set; re-run $WS/scripts/setup-brand.sh, or set it in People > Branding." >&2
 
-# 6) Front door: list it (replacing any earlier line for this id) and apply.
-list=edge/workspaces.list
-touch "$list"
-tmp=$(mktemp)
-awk -v id="$ID" '$1 != id' "$list" > "$tmp"
-printf '%-6s %-6s %s%s\n' "$ID" "$ID" "$DOMAIN" "${EXTRA:+  $EXTRA}" >> "$tmp"
-cat "$tmp" > "$list"; rm -f "$tmp"
-scripts/edge-sync.sh
-
-# 7) Local only: containers that call other hosts over HTTPS (OIDC) must
+# 6) Local only: containers that call other hosts over HTTPS (OIDC) must
 #    trust the front door's local CA.
 if [ "$LOCAL" = 1 ] && (cd "$WS" && docker compose config --services) | grep -xE 'documenso|invoiceninja' >/dev/null; then
   "$WS/scripts/trust-local-ca.sh"

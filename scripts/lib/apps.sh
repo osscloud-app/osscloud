@@ -241,3 +241,31 @@ app_unhold() {
   git -C "$WS" worktree remove --force "$dir" 2>/dev/null || rm -rf "$dir"
   git -C "$WS" worktree prune
 }
+
+# ws_node <script> [args...]: runs a Node script of the workspace checkout
+# (mounted at /ws) in a container on the workspace's networks, with the
+# settings of .env and versions.env as Compose resolves them.
+ws_node() {
+  local script=$1 envf keys cid n edge hosts rc=0; shift
+  envf=$(mktemp)
+  keys=" $(cat "$WS/.env" "$WS/versions.env" | grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' | tr -d = | tr '\n' ' ') "
+  dc config --environment | while IFS= read -r kv; do
+    [[ $keys == *" ${kv%%=*} "* ]] && printf '%s\n' "$kv"
+  done > "$envf"
+  [ -z "${CHECKS_USER:-}" ] || echo "CHECKS_USER=$CHECKS_USER" >> "$envf"
+  [ -z "${CHECKS_PASSWORD:-}" ] || echo "CHECKS_PASSWORD=$CHECKS_PASSWORD" >> "$envf"
+  # The workspace's hosts lead to the front door when it is on this network.
+  edge=$(docker network inspect "${PROJECT}_default" -f '{{range .Containers}}{{.Name}} {{.IPv4Address}}{{"\n"}}{{end}}' 2>/dev/null \
+    | awk '$1 ~ /^edge-caddy/ { sub("/.*", "", $2); print $2; exit }')
+  hosts=()
+  if [ -n "$edge" ]; then for h in $(all_hosts); do hosts+=(--add-host "$h:$edge"); done; fi
+  cid=$(docker create --network "${PROJECT}_default" --env-file "$envf" -v "$WS:/ws:ro" -v oss_checks_npm:/root/.npm \
+    ${hosts[@]+"${hosts[@]}"} "node:$(env_line "$WS/versions.env" NODE_VERSION)" node "/ws/$script" "$@")
+  rm -f "$envf"
+  for n in $(config_json | jq -r '.networks | keys[]'); do
+    [ "$n" = default ] || docker network connect "${PROJECT}_$n" "$cid" 2>/dev/null || true
+  done
+  docker start -a "$cid" || rc=$?
+  docker rm -f "$cid" >/dev/null 2>&1 || true
+  return $rc
+}

@@ -36,7 +36,7 @@ When it's done, check the "Check it worked" list on the page, and tell me what's
 <details>
 <summary><b>Server steps</b></summary>
 
-In the workspace folder on the server:
+In the workspace folder on the server. In a workspace created with `rooms` (or `all`) in `--profiles`, `scripts/new-workspace.sh` has done these steps.
 
 1. Add `rooms` to `COMPOSE_PROFILES` in `.env` and run `scripts/gen-secrets.sh --add-missing` (it adds `ROOMS_API_KEY`).
 2. Run `docker compose up -d rooms` and `docker compose up -d --no-deps caddy`, so Caddy serves the rooms host and the hub shows the icon.

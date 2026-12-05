@@ -7,7 +7,7 @@
 #       packages, Docker, auto-updates, swap, SSH hardening, Tailscale.
 #       Ends by printing a Tailscale login link: open it and approve the
 #       server in your tailnet, then turn off its key expiry in the
-#       Tailscale admin console.
+#       Tailscale admin console. Says so when the updates need a restart.
 #       REBOOT_AT=HH:MM (server time, UTC on a fresh server; default 04:00)
 #       sets when automatic security updates may restart it, e.g.
 #       ssh ubuntu@<public IP> 'REBOOT_AT=03:00 bash -s -- base ...' < scripts/server-setup.sh
@@ -101,6 +101,9 @@ EOF
   sudo tailscale up --hostname="oss-${fqdn%%.*}" --snat-subnet-routes=false
   tailscale ip
   echo "Done. Turn off key expiry for oss-${fqdn%%.*} in the Tailscale admin console, then run 'lock' over Tailscale."
+  if [ -f /var/run/reboot-required ]; then
+    echo "The package updates need a restart: run 'sudo reboot' over Tailscale, wait a minute, then run 'lock'."
+  fi
 }
 
 lock() {

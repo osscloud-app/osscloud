@@ -64,7 +64,7 @@ Ask before anything that posts, publishes, schedules, sends or deletes. At the e
 <details>
 <summary><b>Server steps</b></summary>
 
-In the workspace folder on the server. The full steps are in [SOCIAL.md](../SOCIAL.md#switch-it-on-per-workspace).
+In the workspace folder on the server. The full steps are in [SOCIAL.md](../SOCIAL.md#switch-it-on-per-workspace). In a workspace created with `social` (or `all`) in `--profiles`, `scripts/new-workspace.sh` has done steps 1 to 4, apart from the optional Anthropic key in step 1: add it, then run step 2 again. Carry on at step 5.
 
 1. Add `social` to `COMPOSE_PROFILES` and run `scripts/gen-secrets.sh --add-missing`. For the AI writer, store the Anthropic key from the clipboard: `pbpaste | ssh <server> 'cd <workspace folder> && scripts/set-key.sh SOCIAL_ANTHROPIC_API_KEY'`.
 2. Run `scripts/setup-social.sh --admin-email <the company admin's email>`. It makes the database and the key pair for API keys, starts TryPost and makes that person the owner. With `flows` on, it imports the blog workflows into n8n, switched off.
