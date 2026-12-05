@@ -3,8 +3,8 @@
 // send time), inactive campaigns, their steps (follow-up emails and CRM task
 // steps: add, change, remove, with waits, fixed dates, hours and weekdays),
 // campaign names and categories, deactivating a campaign, deleting one
-// nobody has entered, email and campaign results, and Do Not Contact set or
-// taken off by hand.
+// nobody has entered, email and campaign results, per-contact sends, opens and
+// clicks, and Do Not Contact set or taken off by hand.
 // No tool sends, publishes or starts a campaign; people added to a segment
 // get what its active campaigns send.
 
@@ -607,12 +607,39 @@ export async function campaignsOf(ctx, id) {
 // Marks a saved contact Do Not Contact for email (reason: manual).
 const doNotContact = (ctx, id, why) => ctx.apps.marketing.call('POST', `/api/contacts/${id}/dnc/email/add`, { json: { reason: 3, comments: `Email check: ${why}` } });
 
-// /api/stats/<table> rows matching every [col, value] pair, with the total.
+// /api/stats/<table> rows matching every [col, value] (equal) or [col, expr, value]
+// (an array value for 'in'), with the total.
 async function stats(ctx, table, where, n = 1, extra = {}) {
   const query = { limit: n, ...extra };
-  where.forEach(([col, val], i) => Object.assign(query, { [`where[${i}][col]`]: col, [`where[${i}][expr]`]: 'eq', [`where[${i}][val]`]: val }));
+  where.forEach((w, i) => {
+    const [col, expr, val] = w.length === 3 ? w : [w[0], 'eq', w[1]];
+    Object.assign(query, { [`where[${i}][col]`]: col, [`where[${i}][expr]`]: expr });
+    if (Array.isArray(val)) val.forEach((v, j) => { query[`where[${i}][val][${j}]`] = v; });
+    else query[`where[${i}][val]`] = val;
+  });
   const { body } = await ctx.apps.marketing.call('GET', `/api/stats/${table}`, { query });
   return { total: Number(body && body.total) || 0, rows: vals(body && body.stats) };
+}
+
+// A stats-table time (UTC 'YYYY-MM-DD HH:MM:SS') as ms; NaN when empty.
+const statMs = (v) => {
+  const s = String(v || '').trim().replace(' ', 'T');
+  return s ? Date.parse(/[zZ]$|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`) : NaN;
+};
+// A stats-table time as 'YYYY-MM-DD HH:MM' in time zone `tz`, or undefined.
+const statTime = (v, tz) => { const t = statMs(v); return Number.isNaN(t) ? undefined : wallTime(t, tz); };
+// Clicks this soon after the send are marked likely_scanner.
+const SCANNER_MS = 2 * 60 * 1000;
+
+// Names by id for contacts or emails, via the ids: search; {} when the call fails.
+async function namesById(ctx, kind, ids) {
+  if (!ids.length) return {};
+  try {
+    const { body } = await ctx.apps.marketing.call('GET', `/api/${kind}`, { query: { search: `ids:${ids.join(',')}`, limit: ids.length } });
+    return Object.fromEntries(vals(body && body[kind]).map((x) => [Number(x.id), kind === 'contacts'
+      ? [x.fields?.all?.firstname, x.fields?.all?.lastname].filter(Boolean).join(' ') || undefined
+      : x.name]));
+  } catch { return {}; }
 }
 const rate = (part, whole) => (whole ? `${Math.round((part / whole) * 1000) / 10}%` : undefined);
 
@@ -1486,7 +1513,8 @@ export default [
   },
   {
     name: 'marketing_email_stats', app: 'marketing', title: 'How a marketing email did',
-    description: 'Results of one email: sent, opened (with open rate), clicks (total and per link, with how many people clicked each), failed sends, unsubscribed and bounced (with rates). Opens are counted when the reader\'s app loads images, so they are a low estimate.',
+    description: 'Results of one email: sent, opened (with open rate), clicks (total and per link, with how many people clicked each), failed sends, unsubscribed and bounced (with rates). Opens are counted when the reader\'s app loads images, so they are a low estimate. '
+      + 'For who it went to and when each person opened or clicked, use marketing_email_activity.',
     input: { properties: { email_id: { type: 'integer', description: 'Email id (from marketing_list_emails or marketing_get_campaign)' } }, required: ['email_id'] },
     async run({ email_id }, ctx) {
       return emailStats(ctx, await getEmail(ctx, email_id));
@@ -1514,6 +1542,77 @@ export default [
         contacts_entered: entered.total, still_in: entered.total - removed.total, taken_out: removed.total,
         emails,
         url: `https://${ctx.apps.marketing.host}/s/campaigns/view/${c.id}`,
+      };
+    },
+  },
+  {
+    name: 'marketing_email_activity', app: 'marketing', title: 'Who was sent, opened and clicked an email',
+    description: 'Per-contact email activity, times in the workspace time zone. For one email (email_id): each contact it went to, when it was sent, '
+      + 'whether it failed, when they first and last opened it and how many opens, and each link they clicked and when. For one contact (email or contact_id): '
+      + 'every marketing email they were sent, with the same details. Give both for one contact and one email. only narrows it to contacts who opened, '
+      + 'did not open, or clicked. Newest sends first; use offset for the next page. Opens count only when the reader\'s app loads images, so some '
+      + '"not opened" were read. A click within 2 minutes of the send is marked likely_scanner: usually a mail security scanner, not the person.',
+    input: {
+      properties: {
+        email_id: { type: 'integer', description: 'Email id (from marketing_list_emails or marketing_get_campaign)' },
+        email: str('The contact\'s email', 200),
+        contact_id: { type: 'integer', description: 'Or the contact id (from marketing_find_contact)' },
+        only: { type: 'string', enum: ['opened', 'not_opened', 'clicked'], description: 'Only contacts who opened, did not open, or clicked' },
+        limit: limit(200),
+        offset: int('How many sends to skip, for the next page', 0, 100000),
+      },
+    },
+    async run({ email_id, email, contact_id, only, limit: n = 50, offset = 0 }, ctx) {
+      if (!email_id && !email && !contact_id) throw fail('Give an email_id, a contact (email or contact_id), or both.');
+      const tz = ctx.apps.marketing.timeZone;
+      const c = email || contact_id ? await oneContact(ctx, { email, contact_id }) : null;
+      const e = email_id ? await getEmail(ctx, email_id) : null;
+      const scope = [...(e ? [['email_id', e.id]] : []), ...(c ? [['lead_id', c.id]] : [])];
+
+      // Clicks on tracked links in these emails, oldest first.
+      const hits = await stats(ctx, 'page_hits', [...scope, ...(e ? [] : [['email_id', 'isNotNull', '']])], 1000,
+        { 'order[0][col]': 'date_hit', 'order[0][dir]': 'ASC' });
+      const where = [...scope];
+      if (only) where.push(['is_failed', 0]);
+      if (only === 'opened') where.push(['is_read', 1]);
+      if (only === 'not_opened') where.push(['is_read', 0]);
+      if (only === 'clicked') {
+        const leads = [...new Set(hits.rows.map((h) => Number(h.lead_id)).filter(Boolean))].slice(0, 500);
+        if (!leads.length) return { ...(e ? { email_id: e.id, email_name: e.name } : {}), ...(c ? { contact_id: c.id } : {}), time_zone: tz, total: 0, offset, sends: [] };
+        if (!c) where.push(['lead_id', 'in', leads]);
+        if (!e) where.push(['email_id', 'in', [...new Set(hits.rows.map((h) => Number(h.email_id)).filter(Boolean))].slice(0, 500)]);
+      }
+      const sends = await stats(ctx, 'email_stats', where, n, { start: offset, 'order[0][col]': 'date_sent', 'order[0][dir]': 'DESC' });
+
+      const clicksOf = (r) => hits.rows
+        .filter((h) => Number(h.lead_id) === Number(r.lead_id) && Number(h.email_id) === Number(r.email_id))
+        .map((h) => {
+          const gap = statMs(h.date_hit) - statMs(r.date_sent);
+          return { at: statTime(h.date_hit, tz), url: h.url ? clip(String(h.url), 300) : undefined, ...(gap >= 0 && gap < SCANNER_MS ? { likely_scanner: true } : {}) };
+        });
+      const [people, emails] = await Promise.all([
+        c ? {} : namesById(ctx, 'contacts', [...new Set(sends.rows.map((r) => Number(r.lead_id)).filter(Boolean))]),
+        e ? {} : namesById(ctx, 'emails', [...new Set(sends.rows.map((r) => Number(r.email_id)).filter(Boolean))]),
+      ]);
+      const rows = sends.rows.map((r) => {
+        const clicks = clicksOf(r);
+        const opened = String(r.is_read) === '1';
+        return {
+          ...(c ? {} : { contact_id: Number(r.lead_id) || undefined, name: people[Number(r.lead_id)], contact_email: r.email_address || undefined }),
+          ...(e ? {} : { email_id: Number(r.email_id) || undefined, email_name: emails[Number(r.email_id)] }),
+          sent_at: statTime(r.date_sent, tz),
+          ...(String(r.is_failed) === '1' ? { failed: true } : {}),
+          opened,
+          ...(opened ? { first_opened: statTime(r.date_read, tz), last_opened: statTime(r.last_opened, tz), opens: Number(r.open_count) || 1 } : {}),
+          ...(clicks.length ? { clicks } : {}),
+        };
+      });
+      return {
+        ...(e ? { email_id: e.id, email_name: e.name, subject: e.subject } : {}),
+        ...(c ? { contact_id: c.id, contact_email: c.fields?.all?.email || undefined, contact_url: `https://${ctx.apps.marketing.host}/s/contacts/view/${c.id}` } : {}),
+        time_zone: tz, total: sends.total, offset, sends: rows,
+        ...(sends.total > offset + rows.length ? { more: `${sends.total - offset - rows.length} more: call again with offset ${offset + rows.length}.` } : {}),
+        ...(hits.total > hits.rows.length ? { clicks_note: `Only the first ${hits.rows.length} of ${hits.total} clicks were read.` } : {}),
       };
     },
   },

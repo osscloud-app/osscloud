@@ -108,6 +108,7 @@ Tools show only for apps the person has in People. **Bold** ones change somethin
 **Results:**
 - `marketing_email_stats`: one email's sent, opened (and open rate), clicks in all and per link, failed sends, unsubscribed and bounced. Opens count only when the reader's app loads images, so they're low.
 - `marketing_campaign_stats`: contacts who entered a campaign, are still in it or were taken out, and each of its emails' results.
+- `marketing_email_activity`: per contact, for one email or for every email a contact was sent: when it was sent, when they first and last opened it and how often, and each link they clicked and when, in the workspace time zone. Can list only those who opened, didn't open or clicked. A click within 2 minutes of the send is marked as a likely mail scanner.
 
 **Segments:**
 - **`marketing_add_to_segment`**.

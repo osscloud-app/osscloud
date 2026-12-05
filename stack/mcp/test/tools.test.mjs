@@ -1664,6 +1664,56 @@ test('marketing_campaign_stats: contacts entered, still in, taken out, and each 
   assert.deepEqual(r.emails.map((e) => [e.email_id, e.sent, e.opened]), [[7, 200, 50]]);
 });
 
+test('marketing_email_activity: per-contact sends, opens and clicks for an email or a contact', async () => {
+  const SENDS = [
+    { email_id: 7, lead_id: 5, email_address: 'ann@acme.example', date_sent: '2026-12-01 17:00:00', is_read: 1, is_failed: 0, date_read: '2026-12-01 18:30:00', last_opened: '2026-12-02 09:05:00', open_count: 3 },
+    { email_id: 7, lead_id: 6, email_address: 'bo@acme.example', date_sent: '2026-12-01 17:00:00', is_read: 0, is_failed: 0, date_read: null, last_opened: null, open_count: 0 },
+  ];
+  const HITS = [
+    { email_id: 7, lead_id: 5, date_hit: '2026-12-01 17:00:40', url: 'https://acme.example/a' },
+    { email_id: 7, lead_id: 5, date_hit: '2026-12-01 18:31:00', url: 'https://acme.example/b' },
+  ];
+  const { req, run } = setup({
+    ...EMAIL7,
+    'GET /api/stats/email_stats': ({ query }) => {
+      const w = whereOf(query);
+      const rows = SENDS.filter((r) => (!w.is_read || String(r.is_read) === w.is_read) && (!w.lead_id || String(r.lead_id) === w.lead_id));
+      return { total: rows.length, stats: rows };
+    },
+    'GET /api/stats/page_hits': () => ({ total: HITS.length, stats: HITS }),
+    'GET /api/contacts': ({ query }) => (query.search.startsWith('ids:')
+      ? { contacts: { 5: { id: 5, fields: { all: { firstname: 'Ann', lastname: 'Lee' } } }, 6: { id: 6, fields: { all: { firstname: 'Bo' } } } } }
+      : { contacts: { 5: { id: 5, fields: { all: { email: 'ann@acme.example' } } } } }),
+    'GET /api/emails': () => ({ emails: { 7: { id: 7, name: 'Welcome' } } }),
+  }, ALL, { ...ENV, TIME_ZONE: 'America/New_York' });
+
+  let r = await run('marketing_email_activity', { email_id: 7 });
+  assert.deepEqual([r.email_name, r.time_zone, r.total], ['Welcome', 'America/New_York', 2]);
+  assert.deepEqual(r.sends[0], {
+    contact_id: 5, name: 'Ann Lee', contact_email: 'ann@acme.example', sent_at: '2026-12-01 12:00', opened: true,
+    first_opened: '2026-12-01 13:30', last_opened: '2026-12-02 04:05', opens: 3,
+    clicks: [{ at: '2026-12-01 12:00', url: 'https://acme.example/a', likely_scanner: true }, { at: '2026-12-01 13:31', url: 'https://acme.example/b' }],
+  });
+  assert.deepEqual(r.sends[1], { contact_id: 6, name: 'Bo', contact_email: 'bo@acme.example', sent_at: '2026-12-01 12:00', opened: false });
+  assert.equal(last(req, 'GET /api/contacts').query.search, 'ids:5,6');
+
+  r = await run('marketing_email_activity', { email_id: 7, only: 'not_opened' });
+  assert.deepEqual(r.sends.map((s) => s.contact_id), [6]);
+  assert.deepEqual(whereOf(last(req, 'GET /api/stats/email_stats').query), { email_id: '7', is_failed: '0', is_read: '0' });
+
+  r = await run('marketing_email_activity', { email_id: 7, only: 'clicked' });
+  const q = last(req, 'GET /api/stats/email_stats').query;
+  assert.deepEqual([q['where[2][col]'], q['where[2][expr]'], q['where[2][val][0]']], ['lead_id', 'in', '5']);
+
+  r = await run('marketing_email_activity', { email: 'ann@acme.example' });
+  assert.deepEqual([r.contact_id, r.contact_email], [5, 'ann@acme.example']);
+  assert.deepEqual(omit(r.sends[0], 'clicks'), { email_id: 7, email_name: 'Welcome', sent_at: '2026-12-01 12:00', opened: true, first_opened: '2026-12-01 13:30', last_opened: '2026-12-02 04:05', opens: 3 });
+  const hq = last(req, 'GET /api/stats/page_hits').query;
+  assert.deepEqual([hq['where[0][col]'], hq['where[1][col]'], hq['where[1][expr]']], ['lead_id', 'email_id', 'isNotNull']);
+
+  await assert.rejects(run('marketing_email_activity', {}), /Give an email_id/);
+});
+
 test('marketing_set_do_not_contact: on by email, already on, off only for one added by hand', async () => {
   const contacts = {
     5: { id: 5, fields: { all: { email: 'ann@acme.example' } }, doNotContact: [] },
