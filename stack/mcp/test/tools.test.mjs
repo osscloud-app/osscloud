@@ -382,6 +382,133 @@ test('marketing_create_segment makes a manual segment, or returns one with the s
   assert.match(sent.description, /Spring outreach\n\nvia Claude for Jane Doe/);
 });
 
+const CONTACT_FIELDS = () => ({ fields: {
+  1: { id: 1, alias: 'email', label: 'Email', type: 'email', group: 'core', isFixed: true, isPublished: true },
+  2: { id: 2, alias: 'website', label: 'Website', type: 'url', group: 'core', isFixed: false, isPublished: true },
+  3: { id: 3, alias: 'company_size', label: 'Company size', type: 'select', group: 'professional', isPublished: true, properties: { list: [{ label: '1-10', value: '1-10' }, { label: 'More', value: '11+' }] } },
+  4: { id: 4, alias: 'wants_demo', label: 'Wants a demo', type: 'boolean', group: 'core', isPublished: true, properties: { no: 'No', yes: 'Yes' } },
+} });
+
+test('contact fields: anyone in marketing lists them; only marketing admins add them', async () => {
+  const member = setup({ 'GET /api/fields/contact': CONTACT_FIELDS });
+  assert.ok(member.tools.includes('marketing_list_fields') && !member.tools.includes('marketing_create_field'));
+  const r = await member.run('marketing_list_fields', { custom_only: true });
+  assert.deepEqual(r.fields.map((f) => f.alias), ['company_size', 'wants_demo']);
+  assert.deepEqual(r.fields[0].options, [{ value: '1-10', label: '1-10' }, { value: '11+', label: 'More' }]);
+  assert.deepEqual(r.fields[1].options.map((o) => o.label), ['No', 'Yes']);
+  assert.deepEqual((await member.run('marketing_list_fields', { query: 'WEB' })).fields.map((f) => f.alias), ['website']);
+  assert.ok(setup({}, [...ALL, 'app-marketing-admin']).tools.includes('marketing_create_field'));
+});
+
+test('marketing_create_field adds a field, or returns the one with that alias', async () => {
+  const { req, run } = setup({
+    'GET /api/fields/contact': CONTACT_FIELDS,
+    'POST /api/fields/contact/new': ({ body }) => ({ status: body.type === 'textarea' ? 202 : 201, body: { field: { id: 9, isPublished: true, ...body } } }),
+  }, [...ALL, 'app-marketing-admin']);
+  const again = await run('marketing_create_field', { label: 'Size', alias: 'company_size', type: 'text' });
+  assert.deepEqual([again.created, again.id], [false, 3]);
+  assert.match(again.note, /select field with this alias exists/);
+  assert.equal(last(req, 'POST /api/fields/contact/new'), undefined);
+  const r = await run('marketing_create_field', { label: 'Industry', type: 'select', options: [{ value: 'retail' }, { value: 'other', label: 'Something else' }], group: 'professional' });
+  assert.deepEqual([r.created, r.alias, r.custom], [true, 'industry', true]);
+  assert.deepEqual(last(req, 'POST /api/fields/contact/new').body, {
+    label: 'Industry', alias: 'industry', type: 'select', group: 'professional', object: 'lead', isPublished: true,
+    properties: { list: [{ label: 'retail', value: 'retail' }, { label: 'Something else', value: 'other' }] },
+  });
+  await run('marketing_create_field', { label: 'Newsletter OK?', type: 'boolean' });
+  assert.deepEqual(last(req, 'POST /api/fields/contact/new').body.properties, { no: 'No', yes: 'Yes' });
+  assert.equal(last(req, 'POST /api/fields/contact/new').body.alias, 'newsletter_ok');
+  assert.match((await run('marketing_create_field', { label: 'Notes', alias: 'notes', type: 'textarea' })).queued, /background/);
+  await assert.rejects(run('marketing_create_field', { label: 'Colour', type: 'select' }), /needs its options/);
+  await assert.rejects(run('marketing_create_field', { label: 'Size', type: 'text', options: [{ value: 'a' }] }), /options go with select/);
+  await assert.rejects(run('marketing_create_field', { label: 'X', alias: 'Bad-Alias', type: 'text' }), /alias must start with a letter/);
+});
+
+test('marketing_create_form: fields saved to contact fields, a submit button last, the message after a submit', async () => {
+  const { req, run } = setup({
+    'GET /api/fields/contact': CONTACT_FIELDS,
+    'GET /api/forms': ({ query }) => ({ forms: query.search === 'Contact us' ? { 4: { id: 4, name: 'contact us', isPublished: true, fields: [] } } : {} }),
+    'POST /api/forms/new': ({ body }) => ({ form: { id: 7, ...body, alias: 'quote', fields: body.fields.map((f, i) => ({ ...f, id: i + 1, order: i + 1, alias: f.alias === 'order' ? 'f_order' : f.alias })), actions: [] } }),
+  });
+  const existing = await run('marketing_create_form', { name: 'Contact us', fields: [{ label: 'Email', type: 'email' }] });
+  assert.deepEqual([existing.created, existing.id], [false, 4]);
+  assert.equal(last(req, 'POST /api/forms/new'), undefined);
+
+  const r = await run('marketing_create_form', {
+    name: 'Quote', message: 'Thanks!', submit_label: 'Send',
+    fields: [
+      { label: 'Your email', type: 'email', required: true },
+      { label: 'Company size', type: 'select', contact_field: 'company_size' },
+      { label: 'Topics', alias: 'topics', type: 'checkboxes', options: [{ value: 'a', label: 'Alpha' }] },
+      { label: 'Order', alias: 'order' },
+      { label: 'Source', alias: 'source', type: 'hidden', default_value: 'website' },
+    ],
+  });
+  const sent = last(req, 'POST /api/forms/new').body;
+  assert.deepEqual([sent.formType, sent.isPublished, sent.postAction, sent.postActionProperty], ['standalone', true, 'message', 'Thanks!']);
+  assert.match(sent.description, /via Claude for Jane Doe/);
+  assert.deepEqual(sent.fields.map((f) => [f.alias, f.type, f.mappedField]), [
+    ['your_email', 'email', 'email'], ['company_size', 'select', 'company_size'], ['topics', 'checkboxgrp', ''],
+    ['order', 'text', ''], ['source', 'hidden', ''], ['submit', 'button', undefined],
+  ]);
+  assert.deepEqual([sent.fields[0].isRequired, sent.fields[0].mappedObject], [true, 'contact']);
+  assert.deepEqual(sent.fields[1].properties, { list: { list: [] }, syncList: 1, multiple: 0 });
+  assert.deepEqual(sent.fields[2].properties, { optionlist: { list: [{ label: 'Alpha', value: 'a' }] }, syncList: 0 });
+  assert.deepEqual([sent.fields[4].showLabel, sent.fields[4].defaultValue], [false, 'website']);
+  assert.equal(sent.fields[5].label, 'Send');
+  assert.deepEqual([r.created, r.submit_url], [true, 'https://mkt.acme.test/form/submit?formId=7']);
+  assert.equal(r.fields[1].options, 'the contact field\'s (company_size)');
+  assert.match(r.alias_notes[0], /saved "order" as "f_order".*mauticform\[f_order\]/);
+
+  await assert.rejects(run('marketing_create_form', { name: 'B', fields: [{ label: 'A', contact_field: 'nope' }] }), /No contact field "nope"/);
+  await assert.rejects(run('marketing_create_form', { name: 'B', fields: [{ label: 'A', contact_field: 'email' }, { label: 'B', type: 'email' }] }), /both save to email/);
+  await assert.rejects(run('marketing_create_form', { name: 'B', fields: [{ label: 'Colour', type: 'select' }] }), /give its options/);
+  await assert.rejects(run('marketing_create_form', { name: 'B', fields: [{ label: 'A', type: 'text', options: [{ value: 'x' }] }] }), /options go with select/);
+});
+
+test('marketing_update_form: removes first, sends every kept field in order with new ones before the button, keeps the message', async () => {
+  let form = { id: 5, name: 'Quote', isPublished: true, postAction: 'message', postActionProperty: 'Thanks!', actions: [], fields: [
+    { id: 11, alias: 'email', label: 'Email', type: 'email', order: 1, mappedObject: 'contact', mappedField: 'email' },
+    { id: 13, alias: 'submit', label: 'Submit', type: 'button', order: 4 },
+    { id: 12, alias: 'notes', label: 'Notes', type: 'textarea', order: 2, properties: { placeholder: 'Hi' } },
+    { id: 14, alias: 'old', label: 'Old', type: 'text', order: 3 },
+  ] };
+  const { req, run } = setup({
+    'GET /api/fields/contact': CONTACT_FIELDS,
+    'GET /api/forms/5': () => ({ form }),
+    'DELETE /api/forms/5/fields/delete': () => ({ form }),
+    'PATCH /api/forms/5/edit': ({ body }) => ({ form: { ...form, ...body, fields: body.fields ? body.fields.map((f, i) => ({ ...form.fields.find((x) => x.id === f.id), ...f, id: f.id || 20 + i, order: i + 1 })) : form.fields } }),
+  });
+  const r = await run('marketing_update_form', {
+    form_id: 5, submit_label: 'Send',
+    add_fields: [{ label: 'Size', alias: 'size', type: 'select', contact_field: 'company_size' }],
+    change_fields: [{ alias: 'notes', label: 'Anything else?', required: true }],
+    remove_fields: ['old'],
+  });
+  const del = last(req, 'DELETE /api/forms/5/fields/delete');
+  assert.deepEqual(del.query, { 'fields[0]': '14' });
+  assert.ok(req.calls.indexOf(del) < req.calls.indexOf(last(req, 'PATCH /api/forms/5/edit')));
+  const sent = last(req, 'PATCH /api/forms/5/edit').body;
+  assert.deepEqual([sent.postAction, sent.postActionProperty], ['message', 'Thanks!']);
+  assert.deepEqual(sent.fields.map((f) => f.id || f.alias), [11, 12, 'size', 13]);
+  assert.deepEqual(sent.fields[0], { id: 11 });
+  assert.deepEqual(sent.fields[1], { id: 12, label: 'Anything else?', isRequired: true });
+  assert.equal(sent.fields[3].label, 'Send');
+  assert.deepEqual(r.fields.map((f) => f.alias), ['email', 'notes', 'size', 'submit']);
+
+  await run('marketing_update_form', { form_id: 5, message: 'none', published: false });
+  const off = last(req, 'PATCH /api/forms/5/edit').body;
+  assert.deepEqual([off.postAction, off.isPublished, off.fields], ['return', false, undefined]);
+
+  await assert.rejects(run('marketing_update_form', { form_id: 5, change_fields: [{ alias: 'zzz', label: 'x' }] }), /No field "zzz".*email, notes, old, submit/);
+  await assert.rejects(run('marketing_update_form', { form_id: 5, remove_fields: ['submit'] }), /remove the submit button/);
+  await assert.rejects(run('marketing_update_form', { form_id: 5, add_fields: [{ label: 'E', alias: 'email' }] }), /already has a field "email"/);
+  await assert.rejects(run('marketing_update_form', { form_id: 5, add_fields: [{ label: 'E2', type: 'email' }] }), /email and e2 would both save to email/);
+  await assert.rejects(run('marketing_update_form', { form_id: 5 }), /Say what to change/);
+  form = null;
+  await assert.rejects(run('marketing_get_form', { form_id: 5 }), /No form with id 5/);
+});
+
 test('marketing_create_email saves an unpublished template with an unsubscribe link', async () => {
   const { req, run } = setup({ ...SENT_AS, 'POST /api/emails/new': ({ body }) => ({ email: { id: 7, ...body } }) });
   const r = await run('marketing_create_email', { name: 'Intro', subject: 'Hello', body: 'Hi <there>\n\nBye' });

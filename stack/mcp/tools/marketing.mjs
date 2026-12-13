@@ -4,9 +4,11 @@
 // steps: add, change, remove, with waits, fixed dates, hours and weekdays),
 // campaign names and categories, deactivating a campaign, deleting one
 // nobody has entered, email and campaign results, per-contact sends, opens and
-// clicks, and Do Not Contact set or taken off by hand.
-// No tool sends, publishes or starts a campaign; people added to a segment
-// get what its active campaigns send.
+// clicks, Do Not Contact set or taken off by hand, custom contact fields, and
+// standalone forms with fields saved to contact fields.
+// No tool sends an email, publishes one or starts a campaign; people added to
+// a segment get what its active campaigns send. Forms are published unless
+// asked otherwise.
 
 import fs from 'node:fs';
 import { fail, stamp, text, html, plainText, str, int, limit, isEmail, clip } from './util.mjs';
@@ -682,6 +684,178 @@ async function oneContact(ctx, { email, contact_id }) {
   if (hits.length > 1) throw fail(`More than one contact has ${want} (ids ${hits.map((c) => c.id).join(', ')}). Give the contact_id.`);
   return hits[0];
 }
+
+// Contact fields: the types and groups the tools take.
+const FIELD_TYPES = ['text', 'textarea', 'number', 'select', 'multiselect', 'boolean'];
+const FIELD_GROUPS = ['core', 'personal', 'professional', 'social'];
+const ALIAS = /^[a-z][a-z0-9_]*$/;
+// An alias from a label: lowercase letters, digits and _.
+const aliasFrom = (s, max) => String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+  .replace(/[^a-z0-9]+/g, '_').replace(/^[_0-9]+|_+$/g, '').slice(0, max).replace(/_+$/, '');
+
+const OPTIONS = {
+  type: 'array', minItems: 1, maxItems: 100,
+  items: {
+    type: 'object', additionalProperties: false, required: ['value'],
+    properties: { value: str('The value saved and sent', 190), label: str('What people see. Default: the value', 190) },
+  },
+};
+const optionList = (opts) => opts.map((o) => ({ label: String(o.label ?? o.value).trim(), value: String(o.value).trim() }));
+// Options from a Mautic list property: an array, {list: [...]}, or a "a|b" string.
+function optionsOf(l) {
+  if (l && !Array.isArray(l) && typeof l === 'object' && 'list' in l) l = l.list;
+  if (typeof l === 'string') l = l.split('|').map((v) => ({ value: v, label: v }));
+  return vals(l).map((o) => (o && typeof o === 'object' ? { value: o.value, label: o.label } : { value: o, label: o }))
+    .filter((o) => o.value !== undefined && o.value !== '');
+}
+
+// The contact fields a new Mautic has.
+const DEFAULT_FIELDS = new Set(['title', 'firstname', 'lastname', 'company', 'position', 'email', 'mobile', 'phone', 'points', 'fax',
+  'address1', 'address2', 'city', 'state', 'zipcode', 'country', 'preferred_locale', 'timezone', 'last_active', 'attribution_date',
+  'attribution', 'website', 'facebook', 'foursquare', 'instagram', 'linkedin', 'skype', 'twitter']);
+const fieldOut = (f) => {
+  const p = f.properties && typeof f.properties === 'object' ? f.properties : {};
+  return {
+    id: f.id, alias: f.alias, label: f.label, type: f.type, group: f.group || undefined,
+    custom: !f.isFixed && !DEFAULT_FIELDS.has(f.alias), published: !!f.isPublished,
+    options: ['select', 'multiselect', 'lookup'].includes(f.type) ? optionsOf(p.list) : f.type === 'boolean' ? [{ value: '0', label: p.no }, { value: '1', label: p.yes }] : undefined,
+  };
+};
+
+// Every contact field, in pages.
+async function contactFields(ctx) {
+  const out = [];
+  for (let start = 0, page = 0; page < 10; page++, start += 200) {
+    const { body: b } = await ctx.apps.marketing.call('GET', '/api/fields/contact', { query: { limit: 200, start, orderBy: 'id', orderByDir: 'ASC' } });
+    const list = vals(b && b.fields);
+    out.push(...list);
+    if (list.length < 200) break;
+  }
+  return out;
+}
+
+// Form field types the tools take, as Mautic names them.
+const FORM_TYPES = {
+  text: 'text', textarea: 'textarea', email: 'email', tel: 'tel', number: 'number', url: 'url', date: 'date',
+  select: 'select', checkboxes: 'checkboxgrp', radio: 'radiogrp', hidden: 'hidden',
+};
+const TYPE_NAME = { ...Object.fromEntries(Object.entries(FORM_TYPES).map(([k, v]) => [v, k])), button: 'submit button', freetext: 'text block', freehtml: 'html block' };
+// The property that holds a list type's options.
+const OPTION_KEY = { select: 'list', checkboxgrp: 'optionlist', radiogrp: 'optionlist' };
+const LIST_FIELD_TYPES = ['select', 'multiselect', 'boolean', 'country', 'region', 'timezone', 'locale', 'lookup'];
+
+const FORM_FIELD_PROPS = {
+  label: str('Label shown on the form', 190),
+  type: { type: 'string', enum: Object.keys(FORM_TYPES), description: 'Field type. Default: text. checkboxes and radio take options; hidden has no label on the page' },
+  required: { type: 'boolean', description: 'Must be filled in' },
+  contact_field: str('Alias of the contact field it saves to (from marketing_list_fields); "none" for none. An email field saves to email unless this says none', 100),
+  options: { ...OPTIONS, description: 'Choices for select, checkboxes and radio. Leave out on a select saved to a contact field with choices to use that field\'s' },
+  multiple: { type: 'boolean', description: 'select only: more than one can be picked' },
+  default_value: str('Value it starts with (for a hidden field, the value it sends)', 500),
+  help: str('Help text under the field', 500),
+  placeholder: str('Placeholder text inside an empty field', 190),
+};
+const CHANGE_FIELD_PROPS = Object.fromEntries(Object.entries(FORM_FIELD_PROPS).filter(([k]) => k !== 'type'));
+const NEW_FORM_FIELD = {
+  type: 'object', additionalProperties: false, required: ['label'],
+  properties: {
+    ...FORM_FIELD_PROPS,
+    alias: str('Name the website posts it under (mauticform[<alias>]): lowercase letters, digits and _. Default: from the label', 25),
+  },
+};
+
+const formFieldOut = (f) => {
+  const p = f.properties && typeof f.properties === 'object' ? f.properties : {};
+  const key = OPTION_KEY[f.type];
+  const mapped = (f.mappedObject === 'contact' || !f.mappedObject) && f.mappedField ? f.mappedField : f.leadField;
+  return {
+    id: f.id, alias: f.alias, label: f.label, type: TYPE_NAME[f.type] || f.type,
+    required: f.isRequired ? true : undefined,
+    contact_field: mapped || undefined,
+    options: key ? (Number(p.syncList) && mapped ? `the contact field's (${mapped})` : optionsOf(p[key])) : undefined,
+    multiple: f.type === 'select' && Number(p.multiple) ? true : undefined,
+    default_value: f.defaultValue || undefined, help: f.helpMessage || undefined, placeholder: p.placeholder || undefined,
+  };
+};
+const actionOut = (a) => ({
+  id: a.id, name: a.name, type: a.type,
+  settings: a.properties && Object.keys(a.properties).length ? clip(JSON.stringify(a.properties), 300) : undefined,
+});
+const byOrder = (list) => vals(list).sort((x, y) => (Number(x.order) || 0) - (Number(y.order) || 0));
+const formOut = (f, ctx, full = false) => {
+  const fields = byOrder(f.fields);
+  const host = ctx.apps.marketing.host;
+  return {
+    id: f.id, name: f.name, alias: f.alias, published: !!f.isPublished, kind: f.formType || undefined,
+    after_submit: f.postAction === 'message' ? `shows: ${text(f.postActionProperty)}`
+      : f.postAction === 'redirect' ? `goes to ${f.postActionProperty}` : 'back to the page',
+    ...(full ? { description: f.description || undefined, fields: fields.map(formFieldOut), actions: vals(f.actions).map(actionOut) }
+      : { fields: fields.filter((x) => x.type !== 'button').length }),
+    submit_url: `https://${host}/form/submit?formId=${f.id}`,
+    url: `https://${host}/s/forms/view/${f.id}`,
+  };
+};
+const POST_NOTE = 'A website posts to submit_url with each field as mauticform[<alias>] and mauticform[formId] set to the form id.';
+
+async function getForm(ctx, id) {
+  const { body: b } = await ctx.apps.marketing.call('GET', `/api/forms/${id}`, { ok: [404] });
+  if (!b || !b.form) throw fail(`No form with id ${id}.`);
+  return b.form;
+}
+
+// Mautic's settings for one form field from the tool's field `s`; with `cur`
+// (an existing field), only what `s` changes.
+function formField(s, cur, known) {
+  const type = s.type ? FORM_TYPES[s.type] : cur ? cur.type : 'text';
+  const out = {};
+  if (!cur || s.type) out.type = type;
+  if (s.label != null) out.label = s.label.trim();
+  if (s.required != null) out.isRequired = s.required;
+  if (s.default_value != null) out.defaultValue = s.default_value;
+  if (s.help != null) out.helpMessage = s.help;
+  let mapped = cur ? (cur.mappedObject === 'contact' || !cur.mappedObject ? cur.mappedField || cur.leadField || '' : '') : '';
+  if (s.contact_field != null) {
+    const want = s.contact_field.trim();
+    if (/^none$/i.test(want)) mapped = '';
+    else {
+      const f = known.find((k) => k.alias === want) || known.find((k) => k.alias === want.toLowerCase());
+      if (!f) throw fail(`No contact field "${want}". See marketing_list_fields, or add it with marketing_create_field.`);
+      mapped = f.alias;
+    }
+  } else if (!cur && type === 'email') mapped = 'email';
+  if (s.contact_field != null || !cur) Object.assign(out, mapped ? { mappedObject: 'contact', mappedField: mapped } : { mappedObject: null, mappedField: '' });
+
+  const same = cur && type === cur.type;
+  const props = { ...(same && cur.properties && typeof cur.properties === 'object' ? cur.properties : {}) };
+  const key = OPTION_KEY[type];
+  if (s.options && !key) throw fail(`${s.label || cur.label}: options go with select, checkboxes or radio.`);
+  if (s.multiple != null && type !== 'select') throw fail(`${s.label || cur.label}: multiple goes with select.`);
+  if (key) {
+    const target = known.find((k) => k.alias === mapped);
+    if (s.options) Object.assign(props, { [key]: { list: optionList(s.options) }, syncList: 0 });
+    else if (!cur || s.type || s.contact_field != null) {
+      const has = same && optionsOf(props[key]).length;
+      if (!has && !(target && LIST_FIELD_TYPES.includes(target.type))) {
+        throw fail(`${s.label || cur.label}: give its options, or save it to a contact field that has choices.`);
+      }
+      if (!has) Object.assign(props, { [key]: { list: [] }, syncList: 1 });
+    }
+    if (type === 'select') props.multiple = s.multiple != null ? (s.multiple ? 1 : 0) : Number(props.multiple) ? 1 : 0;
+  }
+  if (s.placeholder != null) props.placeholder = s.placeholder;
+  if (!cur || s.options || s.multiple != null || s.placeholder != null || ((s.type || s.contact_field != null) && key)) out.properties = props;
+  return { out, mapped };
+}
+
+const SUBMIT = (label) => ({ label: label || 'Submit', alias: 'submit', type: 'button', properties: {} });
+
+// Notes for fields saved under another alias than asked: `asked` is the
+// aliases asked for, from position `from` in the saved form's fields.
+const aliasNotes = (saved, asked, from = 0) => {
+  const fields = byOrder(saved.fields);
+  return asked.map((a, i) => [a, fields[from + i] && fields[from + i].alias]).filter(([a, got]) => got !== a)
+    .map(([a, got]) => `Email marketing saved "${a}" as "${got || 'another name'}" (a reserved word or taken): the website must post mauticform[${got || '?'}].`);
+};
 
 export default [
   {
@@ -1407,6 +1581,213 @@ export default [
         json: { name: name.trim(), description: [description, stamp(ctx)].filter(Boolean).join('\n\n'), isPublished: true, filters: [] },
       });
       return { created: true, id: b.list.id, name: b.list.name, published: b.list.isPublished };
+    },
+  },
+  {
+    name: 'marketing_list_fields', app: 'marketing', title: 'List contact fields',
+    description: 'The contact fields in email marketing (built-in and custom), with alias, label, type, group and the choices of select and yes/no fields. Forms save to fields by alias.',
+    input: {
+      properties: {
+        query: str('Only fields whose alias or label contains this', 100),
+        custom_only: { type: 'boolean', description: 'Only custom fields' },
+      },
+    },
+    async run({ query, custom_only }, ctx) {
+      const q = String(query || '').trim().toLowerCase();
+      const fields = (await contactFields(ctx)).map(fieldOut)
+        .filter((f) => (!custom_only || f.custom) && (!q || `${f.alias} ${f.label}`.toLowerCase().includes(q)));
+      return { fields };
+    },
+  },
+  {
+    name: 'marketing_create_field', app: 'marketing', write: true, admin: true, title: 'Add a contact field',
+    description: 'Add a custom contact field: text, textarea, number, select, multiselect or boolean (yes/no), with choices for select and multiselect. '
+      + 'If a field with the alias exists already, it is returned unchanged. Fields can\'t be deleted from chat.',
+    input: {
+      properties: {
+        label: str('Label shown in Email marketing', 190),
+        alias: str('Alias forms and imports use: lowercase letters, digits and _. Default: from the label', 40),
+        type: { type: 'string', enum: FIELD_TYPES, description: 'Field type' },
+        options: { ...OPTIONS, description: 'Choices, for select and multiselect' },
+        group: { type: 'string', enum: FIELD_GROUPS, description: 'Group it shows under on a contact. Default: core' },
+      },
+      required: ['label', 'type'],
+    },
+    async run({ label, alias, type, options, group = 'core' }, ctx) {
+      const key = alias ? alias.trim() : aliasFrom(label, 40);
+      if (!key || !ALIAS.test(key)) throw fail('alias must start with a letter and have only lowercase letters, digits and _.');
+      const found = (await contactFields(ctx)).find((f) => f.alias === key);
+      if (found) {
+        const out = fieldOut(found);
+        return { created: false, ...out, ...(found.type !== type ? { note: `A ${found.type} field with this alias exists already; it wasn't changed.` } : {}) };
+      }
+      const list = ['select', 'multiselect'].includes(type);
+      if (list && !options) throw fail(`A ${type} field needs its options.`);
+      if (!list && options) throw fail('options go with select and multiselect fields.');
+      const properties = list ? { list: optionList(options) } : type === 'boolean' ? { no: 'No', yes: 'Yes' } : {};
+      const { status, body: b } = await ctx.apps.marketing.call('POST', '/api/fields/contact/new', {
+        json: { label: label.trim(), alias: key, type, group, object: 'lead', isPublished: true, properties },
+      });
+      const f = b && b.field;
+      if (!f) throw fail('Email marketing didn\'t return the new field.');
+      return {
+        created: true, ...fieldOut(f),
+        ...(f.alias !== key ? { note: `Email marketing saved it as "${f.alias}".` } : {}),
+        ...(status === 202 ? { queued: 'Email marketing adds it in the background: it can be used once its scheduled jobs have run.' } : {}),
+      };
+    },
+  },
+  {
+    name: 'marketing_list_forms', app: 'marketing', title: 'List marketing forms',
+    description: 'Forms in email marketing, with id, alias, whether published, what happens after a submit, how many fields, and the address a website posts to.',
+    input: { properties: { query: str('Name to search for', 100), limit: limit(200) } },
+    async run({ query, limit: n = 100 }, ctx) {
+      const { body: b } = await ctx.apps.marketing.call('GET', '/api/forms', { query: { search: query || undefined, limit: n, orderBy: 'id', orderByDir: 'ASC' } });
+      return { forms: vals(b && b.forms).map((f) => formOut(f, ctx)) };
+    },
+  },
+  {
+    name: 'marketing_get_form', app: 'marketing', title: 'Read a marketing form',
+    description: 'One form: its fields in order (alias, type, label, required, the contact field each saves to, choices), its actions, what happens after a submit, and the address a website posts to. ' + POST_NOTE,
+    input: { properties: { form_id: { type: 'integer', description: 'Form id (from marketing_list_forms)' } }, required: ['form_id'] },
+    async run({ form_id }, ctx) {
+      return { ...formOut(await getForm(ctx, form_id), ctx, true), post_note: POST_NOTE };
+    },
+  },
+  {
+    name: 'marketing_create_form', app: 'marketing', write: true, title: 'Create a marketing form',
+    description: 'Create a standalone form whose fields save to contact fields, with a submit button last. After a submit it shows message, or else goes back to the page. '
+      + 'Published unless published is false, so it takes submissions at once. Contact fields it needs must exist first (marketing_list_fields, marketing_create_field). '
+      + 'Returns the existing form if the name is taken. ' + POST_NOTE,
+    input: {
+      properties: {
+        name: str('Form name', 190),
+        alias: str('Short form alias, up to 10 lowercase letters and digits. Default: from the name', 10),
+        description: str('What the form is for', 1000),
+        fields: { type: 'array', minItems: 1, maxItems: 50, items: NEW_FORM_FIELD, description: 'The fields in order (the submit button is added)' },
+        message: str('Text shown after a submit', 2000),
+        submit_label: str('Submit button text. Default: Submit', 100),
+        published: { type: 'boolean', description: 'Default true' },
+      },
+      required: ['name', 'fields'],
+    },
+    async run({ name, alias, description, fields, message, submit_label, published = true }, ctx) {
+      const { body: found } = await ctx.apps.marketing.call('GET', '/api/forms', { query: { search: name, limit: 50 } });
+      const same = vals(found && found.forms).find((f) => String(f.name).trim().toLowerCase() === name.trim().toLowerCase());
+      if (same) return { created: false, ...formOut(same, ctx, true), note: 'A form with this name exists; use marketing_update_form to change it.' };
+      if (alias != null && !/^[a-z][a-z0-9]{0,9}$/.test(alias)) throw fail('alias is up to 10 lowercase letters and digits, starting with a letter.');
+      const known = await contactFields(ctx);
+      const used = new Set();
+      const mappedTo = new Map();
+      const out = fields.map((s) => {
+        const a = s.alias ? s.alias.trim() : aliasFrom(s.label, 25);
+        if (!a || !ALIAS.test(a)) throw fail(`${s.label}: alias must start with a letter and have only lowercase letters, digits and _.`);
+        if (a === 'submit' || used.has(a)) throw fail(`Two fields are named "${a}".`);
+        used.add(a);
+        const { out: f, mapped } = formField(s, null, known);
+        if (mapped && mappedTo.has(mapped)) throw fail(`${mappedTo.get(mapped)} and ${s.label} both save to ${mapped}; a form saves to each contact field once.`);
+        if (mapped) mappedTo.set(mapped, s.label);
+        return { ...f, alias: a, showLabel: f.type !== 'hidden' };
+      });
+      const { body: b } = await ctx.apps.marketing.call('POST', '/api/forms/new', {
+        json: {
+          name: name.trim(), ...(alias ? { alias } : {}), description: [description, stamp(ctx)].filter(Boolean).join('\n\n'),
+          formType: 'standalone', isPublished: !!published,
+          ...(message ? { postAction: 'message', postActionProperty: message } : { postAction: 'return' }),
+          fields: [...out, SUBMIT(submit_label)],
+        },
+      });
+      const form = b && b.form;
+      if (!form) throw fail('Email marketing didn\'t return the new form.');
+      const notes = aliasNotes(form, out.map((f) => f.alias));
+      return { created: true, ...formOut(form, ctx, true), post_note: POST_NOTE, ...(notes.length ? { alias_notes: notes } : {}) };
+    },
+  },
+  {
+    name: 'marketing_update_form', app: 'marketing', write: true, title: 'Change a marketing form',
+    description: 'Change a form: its name, description, message after a submit, submit button text or whether it is published; add fields (before the submit button), '
+      + 'change fields (by alias: label, required, contact field, options, default value, help, placeholder) or remove fields. A field\'s alias and type aren\'t changed: '
+      + 'websites post by the alias, and a new type means removing the field (its past answers go with it) and adding it again. '
+      + 'Its actions are kept and run on every submission.',
+    input: {
+      properties: {
+        form_id: { type: 'integer', description: 'Form id (from marketing_list_forms)' },
+        name: str('New name', 190),
+        description: str('New description', 1000),
+        message: str('Text shown after a submit; "none" to go back to the page instead', 2000),
+        submit_label: str('Submit button text', 100),
+        published: { type: 'boolean', description: 'true takes submissions; false stops them' },
+        add_fields: { type: 'array', maxItems: 50, items: NEW_FORM_FIELD, description: 'New fields, added in order before the submit button' },
+        change_fields: {
+          type: 'array', maxItems: 50, description: 'Fields to change, each by its alias',
+          items: { type: 'object', additionalProperties: false, required: ['alias'], properties: { alias: str('The field\'s alias', 25), ...CHANGE_FIELD_PROPS } },
+        },
+        remove_fields: { type: 'array', maxItems: 50, items: str('Alias of a field to remove', 25), description: 'Fields to remove, by alias' },
+      },
+      required: ['form_id'],
+    },
+    async run({ form_id, name, description, message, submit_label, published, add_fields = [], change_fields = [], remove_fields = [] }, ctx) {
+      const form = await getForm(ctx, form_id);
+      const fields = byOrder(form.fields);
+      const byAlias = (a) => fields.find((f) => f.alias === a);
+      for (const a of [...remove_fields, ...change_fields.map((c) => c.alias)]) {
+        if (!byAlias(a)) throw fail(`No field "${a}" on this form. Its fields: ${fields.map((f) => f.alias).join(', ')}.`);
+      }
+      const buttons = fields.filter((f) => f.type === 'button');
+      if (remove_fields.some((a) => byAlias(a).type === 'button') && buttons.every((f) => remove_fields.includes(f.alias))) {
+        throw fail('That would remove the submit button. Change submit_label instead.');
+      }
+      const json = {};
+      if (name) json.name = name.trim();
+      if (description != null) json.description = [description, stamp(ctx)].filter(Boolean).join('\n\n');
+      if (published != null) json.isPublished = published;
+      // The after-submit action goes with every edit: as given, or as it is now.
+      Object.assign(json, message == null ? { postAction: form.postAction || 'return', postActionProperty: form.postActionProperty ?? '' }
+        : /^none$/i.test(message.trim()) ? { postAction: 'return', postActionProperty: '' } : { postAction: 'message', postActionProperty: message });
+
+      const known = add_fields.length || change_fields.length ? await contactFields(ctx) : [];
+      const kept = fields.filter((f) => !remove_fields.includes(f.alias));
+      const changes = new Map(change_fields.map((c) => [c.alias, c]));
+      const send = new Map(kept.map((f) => [f.id, { id: f.id }]));
+      for (const f of kept) {
+        if (changes.has(f.alias)) Object.assign(send.get(f.id), formField(changes.get(f.alias), f, known).out);
+      }
+      if (submit_label) buttons.filter((f) => send.has(f.id)).forEach((f) => { send.get(f.id).label = submit_label; });
+      const aliases = new Set(kept.map((f) => f.alias));
+      const added = add_fields.map((s) => {
+        const a = s.alias ? s.alias.trim() : aliasFrom(s.label, 25);
+        if (!a || !ALIAS.test(a)) throw fail(`${s.label}: alias must start with a letter and have only lowercase letters, digits and _.`);
+        if (aliases.has(a)) throw fail(`The form already has a field "${a}".`);
+        aliases.add(a);
+        const { out } = formField(s, null, known);
+        return { ...out, alias: a, showLabel: out.type !== 'hidden' };
+      });
+      // Each contact field once per form.
+      const mappedTo = new Map();
+      for (const f of [...kept.map((k) => ({ alias: k.alias, cur: k, s: send.get(k.id) })), ...added.map((x) => ({ alias: x.alias, s: x }))]) {
+        const m = f.s.mappedField !== undefined ? f.s.mappedField : f.cur && (f.cur.mappedField || f.cur.leadField);
+        if (!m) continue;
+        if (mappedTo.has(m)) throw fail(`${mappedTo.get(m)} and ${f.alias} would both save to ${m}; a form saves to each contact field once.`);
+        mappedTo.set(m, f.alias);
+      }
+      const fieldsChanged = added.length || change_fields.length || submit_label;
+      const formChanged = name || description != null || published != null || message != null;
+      if (!fieldsChanged && !remove_fields.length && !formChanged) throw fail('Say what to change.');
+
+      const mkt = ctx.apps.marketing;
+      if (remove_fields.length) {
+        const ids = remove_fields.map((a) => byAlias(a).id);
+        await mkt.call('DELETE', `/api/forms/${form_id}/fields/delete`, { query: Object.fromEntries(ids.map((id, i) => [`fields[${i}]`, id])) });
+      }
+      if (fieldsChanged) {
+        const notButton = kept.filter((f) => f.type !== 'button').map((f) => send.get(f.id));
+        const btn = kept.filter((f) => f.type === 'button').map((f) => send.get(f.id));
+        json.fields = [...notButton, ...added, ...btn];
+      }
+      const saved = fieldsChanged || formChanged ? (await mkt.call('PATCH', `/api/forms/${form_id}/edit`, { json })).body.form : null;
+      if (!saved) return { updated: true, ...formOut(await getForm(ctx, form_id), ctx, true) };
+      const notes = aliasNotes(saved, added.map((f) => f.alias), kept.filter((f) => f.type !== 'button').length);
+      return { updated: true, ...formOut(saved, ctx, true), ...(notes.length ? { alias_notes: notes } : {}) };
     },
   },
   {

@@ -71,7 +71,7 @@ Tools show only for apps the person has in People. **Bold** ones change somethin
 | Sign | `sign_list_templates`, `sign_list_documents`, **`sign_create_draft`** |
 | Projects | `projects_list`, `projects_search_issues`, `projects_get_issue`, **`projects_create_issue`**, **`projects_comment`**, **`projects_add_link`**, **`projects_set_state`**, **`projects_update_issue`** (title, description, priority, due date, assignees and labels by name) |
 | Chat | `chat_list_channels`, `chat_read_channel` (your channels only), **`chat_post`** (as the Assistant bot, saying it's from you) |
-| Email marketing | Contacts, segments, emails and campaigns: see [Email marketing tools](#email-marketing-tools) below |
+| Email marketing | Contacts, segments, emails, campaigns, forms and contact fields: see [Email marketing tools](#email-marketing-tools) below |
 | Tables | `tables_list`, `tables_describe`, `tables_find_records`, **`tables_add_record`**, **`tables_update_record`**, **`tables_create_table`**, **`tables_add_field`**, **`tables_update_field`** (name and description), **`tables_add_choices`**. Anyone in the Tables space can read; Owners, Creators and Editors can add and change records; Owners and Creators can make tables and add or change fields. No tool deletes records, fields or tables, or changes a field's type |
 | Links (`links` profile) | `links_find`, `links_stats` (clicks by day, site and country, for a link or a tag such as a campaign), `links_qr` (a PNG QR image), **`links_create`** (optional custom code, title and tags), **`links_update`** (destination, title or tags; the short link stays) |
 | Status page | `status_current`, `status_incidents`; status page admins: **`status_create_incident`**, **`status_update_incident`** |
@@ -130,6 +130,17 @@ Tools show only for apps the person has in People. **Bold** ones change somethin
 - **`marketing_remove_campaign_step`** (inactive campaigns): a step, and the steps under it only when you say so.
 - **`marketing_deactivate_campaign`**: stops a campaign. Activating it is done in Email marketing.
 - **`marketing_delete_campaign`**: only an inactive campaign no contact has ever entered. Its emails and segments are kept.
+
+**Contact fields:**
+- `marketing_list_fields`: built-in and custom contact fields, with alias, label, type, group, and the choices of select and yes/no fields.
+- **`marketing_create_field`** (Email marketing admins only): a custom field of type text, textarea, number, select, multiselect or boolean (yes/no), with choices for select and multiselect, in a group (core, personal, professional, social). A field whose alias exists already is returned unchanged. Fields aren't deleted from chat.
+
+**Forms:**
+- `marketing_list_forms`, `marketing_get_form`: each form's id, alias, fields in order (alias, type, label, required, the contact field it saves to, choices), actions, what happens after a submit, and its `submit_url`.
+- **`marketing_create_form`**: a standalone form. Each field is text, textarea, email, tel, number, url, date, select, checkboxes, radio or hidden, and can be required, save to a contact field, and have choices, a default value, help text and a placeholder. An email field saves to the contact's email unless told otherwise. A select saved to a contact field with choices uses that field's choices. A submit button is added last. After a submit the form shows the message given, or goes back to the page. It's published unless you say otherwise, so it takes submissions at once. A form with the same name is returned instead of made again.
+- **`marketing_update_form`**: name, description, message, submit button text, published; add fields (before the submit button), change fields by alias, or remove fields. A field's alias and type aren't changed. To change a type, remove the field and add it again; its past answers are deleted with it. Actions set up in Email marketing are kept.
+- A website posts to `https://<marketing host>/form/submit?formId=<id>` with `mauticform[formId]` and each field as `mauticform[<alias>]`. If Email marketing renames an alias (a reserved word such as `order` becomes `f_order`), the result says so.
+- Contact fields a form saves to must exist first: add them with `marketing_create_field`.
 
 **Categories:** campaigns and emails take a category by name. Categories are made in Email marketing (Settings > Categories), except "Daily limit", which Claude makes the first time it's needed. Campaigns in "Daily limit" take at most the number of new contacts a day set in Email marketing under Configuration > Campaign Settings > Daily Limit for New Contacts.
 
