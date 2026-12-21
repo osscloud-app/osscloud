@@ -123,7 +123,7 @@ test('through the tools: propose shows a card, confirm saves it, unknown sellers
   const c = await run('sales_setup_confirm', { change_id: p.change_id });
   assert.equal(c.version, 1);
   const h = await run('sales_setup_history');
-  assert.equal(h.changes[0].via, 'claude');
+  assert.equal(h.changes[0].via, 'Claude');
   const u = await run('sales_setup_undo', { version: 1 });
   assert.match(u.card[0], / → not set$/);
 });

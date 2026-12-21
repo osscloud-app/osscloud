@@ -64,7 +64,7 @@ In the workspace folder on the server:
 1. Check that `pm` is in `COMPOSE_PROFILES` and that `PM_OIDC_SECRET` is in `.env` (`scripts/gen-secrets.sh --add-missing` adds it). Plane reads its GitLab sign-in settings from it at first start.
 2. Run `docker compose up -d`, then `docker compose ps` to see that the Plane services are healthy.
 3. Run `scripts/setup-provisioning.sh`, so People can give Projects ([authentik.md](authentik.md)).
-4. **After the admin's steps**, optional, for the Claude assistant: once the Plane workspace exists, a workspace admin makes an API token in Plane (Profile settings → API tokens). Store it from the clipboard with `pbpaste | ssh <server> 'cd <workspace folder> && scripts/set-key.sh PLANE_TOKEN'`, and put the workspace's slug (from `pm.<domain>/<slug>/…`) in `PLANE_WORKSPACE` ([assistant.md](assistant.md)).
+4. **After the admin's steps**, optional, for the AI assistant: once the Plane workspace exists, a workspace admin makes an API token in Plane (Profile settings → API tokens). Store it from the clipboard with `pbpaste | ssh <server> 'cd <workspace folder> && scripts/set-key.sh PLANE_TOKEN'`, and put the workspace's slug (from `pm.<domain>/<slug>/…`) in `PLANE_WORKSPACE` ([assistant.md](assistant.md)).
 
 ### Check it worked
 

@@ -111,7 +111,7 @@ Run the commands from this repository on your computer unless a step says "on th
    ```
    - `acme` is the workspace's id, `--name` the company's name.
    - `--company-domain` puts the public pages on the company's own domain (`sign.`, `billing.`, `book.`, `go.`), and mail goes out from `<mail subdomain>.<company domain>`. Leave it out to keep everything under `<base>`.
-   - `--profiles` picks the apps. Left out, the workspace gets the nine in `COMPOSE_PROFILES` of `.env.example`. `all` adds the status page, help desk, Social, Tables, Deal rooms and Links; `all,assistant` adds the Claude assistant as well. `flows` is needed for the People page.
+   - `--profiles` picks the apps. Left out, the workspace gets the nine in `COMPOSE_PROFILES` of `.env.example`. `all` adds the status page, help desk, Social, Tables, Deal rooms and Links; `all,assistant` adds the AI assistant as well. `flows` is needed for the People page.
    - `--time-zone` is an IANA name; n8n, Email marketing, the help desk and the notetaker use it. The default is `UTC`.
    - On a server that doesn't host the hub (`HUB_HOST` empty), add `--base <base>`.
    - `scripts/new-workspace.sh --help` lists the rest (`--short`, `--brand-color`, `--ring`).

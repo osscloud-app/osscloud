@@ -42,7 +42,7 @@ async function api(body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   if (res.type === 'opaqueredirect' || res.status === 401) throw new Error('Your sign-in has expired. Reload the page.');
-  if (res.status === 502) throw new Error('The sales setup needs the Claude assistant. Turn it on for this workspace, then reload.');
+  if (res.status === 502) throw new Error('The sales setup needs the AI assistant. Turn it on for this workspace, then reload.');
   if ([503, 504].includes(res.status)) throw new Error('The workspace is restarting. Wait a moment, then try again.');
   let out;
   try { out = await res.json(); } catch { throw new Error(`Unexpected answer (${res.status}).`); }
@@ -225,7 +225,7 @@ function historyItem(h) {
     }
   } } });
   return el('li', {},
-    el('div', { className: 's-hhead' }, el('strong', { text: `#${h.version}` }), ` ${when} · ${h.by} · ${h.via === 'claude' ? 'with Claude' : 'on this page'}`, h.undo_of ? ` · undid #${h.undo_of}` : '', ' ', undo),
+    el('div', { className: 's-hhead' }, el('strong', { text: `#${h.version}` }), ` ${when} · ${h.by} · ${h.via === 'page' ? 'on this page' : `with ${h.via === 'claude' ? 'Claude' : h.via}`}`, h.undo_of ? ` · undid #${h.undo_of}` : '', ' ', undo),
     el('ul', {}, h.changes.map((c) => {
       const [t, k] = c.field.split('.');
       const f = data.topics[t] && data.topics[t].fields[k];
@@ -243,7 +243,7 @@ async function load() {
     return;
   }
   const blank = data.version === 0;
-  if (blank) notice('Nothing is set yet. Ask Claude to "set up our sales flow", or fill in each part below.');
+  if (blank) notice('Nothing is set yet. Ask the AI assistant to "set up our sales flow", or fill in each part below.');
   else if (!$('sNotice').textContent) notice('');
   $('sTopics').replaceChildren(...Object.entries(data.topics).map(([k, t]) => topicCard(k, t)));
   $('sHistory').replaceChildren(...data.history.map(historyItem));

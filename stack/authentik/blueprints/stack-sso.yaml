@@ -343,7 +343,7 @@ entries:
       provider: !KeyOf provider-mautic
       meta_launch_url: !Format ["https://%s/s/dashboard", !Env STACK_MKT_HOST]
 
-  # --- Claude assistant (the workspace's MCP server) ----------------------------
+  # --- Claude assistant (the workspace's MCP server, for Claude) ---------------
   # Claude signs people in here to use stack/mcp/. The
   # client ID and secret are typed into Claude's connector settings ("Use
   # your own OAuth client"); no dynamic registration. Redirects: Claude's
@@ -391,4 +391,132 @@ entries:
     attrs: { order: 0 }
   - model: authentik_policies.policybinding
     identifiers: { target: !Find [authentik_core.application, [slug, mcp]], group: !Find [authentik_core.group, [name, authentik Admins]] }
+    attrs: { order: 1 }
+
+  # --- The same MCP server for other AI apps ----------------------------------
+  # One provider per app, each with its own client ID and secret and its own
+  # MCP address (stack/mcp/server.mjs). Made only when its secret is set.
+  # ChatGPT: its fixed callback, or the per-connector one.
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-mcp-chatgpt
+    identifiers: { name: ChatGPT assistant }
+    conditions: [!Env STACK_MCP_CHATGPT_OIDC_SECRET]
+    attrs:
+      name: ChatGPT assistant
+      client_type: confidential
+      grant_types: [authorization_code, refresh_token]
+      client_id: mcp-chatgpt
+      client_secret: !Env STACK_MCP_CHATGPT_OIDC_SECRET
+      redirect_uris:
+        - matching_mode: strict
+          url: 'https://chatgpt.com/connector_platform_oauth_redirect'
+        - matching_mode: regex
+          url: '^https://chatgpt\.com/connector/oauth/[A-Za-z0-9_-]+$'
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-explicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      access_token_validity: minutes=10
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-offline_access]]
+        - !KeyOf scope-email-verified
+  - model: authentik_core.application
+    identifiers: { slug: mcp-chatgpt }
+    conditions: [!Env STACK_MCP_CHATGPT_OIDC_SECRET]
+    attrs:
+      name: ChatGPT assistant
+      slug: mcp-chatgpt
+      provider: !KeyOf provider-mcp-chatgpt
+      meta_launch_url: blank://blank
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mcp-chatgpt]], group: !Find [authentik_core.group, [name, admins]] }
+    conditions: [!Env STACK_MCP_CHATGPT_OIDC_SECRET]
+    attrs: { order: 0 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mcp-chatgpt]], group: !Find [authentik_core.group, [name, authentik Admins]] }
+    conditions: [!Env STACK_MCP_CHATGPT_OIDC_SECRET]
+    attrs: { order: 1 }
+  # Microsoft Copilot Studio: the connector's callback on Microsoft's consent host.
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-mcp-copilot
+    identifiers: { name: Copilot assistant }
+    conditions: [!Env STACK_MCP_COPILOT_OIDC_SECRET]
+    attrs:
+      name: Copilot assistant
+      client_type: confidential
+      grant_types: [authorization_code, refresh_token]
+      client_id: mcp-copilot
+      client_secret: !Env STACK_MCP_COPILOT_OIDC_SECRET
+      redirect_uris:
+        - matching_mode: regex
+          url: '^https://global\.consent\.azure-apim\.net/redirect(/[A-Za-z0-9_.-]+)?$'
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-explicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      access_token_validity: minutes=10
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-offline_access]]
+        - !KeyOf scope-email-verified
+  - model: authentik_core.application
+    identifiers: { slug: mcp-copilot }
+    conditions: [!Env STACK_MCP_COPILOT_OIDC_SECRET]
+    attrs:
+      name: Copilot assistant
+      slug: mcp-copilot
+      provider: !KeyOf provider-mcp-copilot
+      meta_launch_url: blank://blank
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mcp-copilot]], group: !Find [authentik_core.group, [name, admins]] }
+    conditions: [!Env STACK_MCP_COPILOT_OIDC_SECRET]
+    attrs: { order: 0 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mcp-copilot]], group: !Find [authentik_core.group, [name, authentik Admins]] }
+    conditions: [!Env STACK_MCP_COPILOT_OIDC_SECRET]
+    attrs: { order: 1 }
+  # VS Code: its web redirect, or its local callback (any port).
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider-mcp-vscode
+    identifiers: { name: VS Code assistant }
+    conditions: [!Env STACK_MCP_VSCODE_OIDC_SECRET]
+    attrs:
+      name: VS Code assistant
+      client_type: confidential
+      grant_types: [authorization_code, refresh_token]
+      client_id: mcp-vscode
+      client_secret: !Env STACK_MCP_VSCODE_OIDC_SECRET
+      redirect_uris:
+        - matching_mode: strict
+          url: 'https://vscode.dev/redirect'
+        - matching_mode: regex
+          url: '^http://(localhost|127\.0\.0\.1):[0-9]{2,5}/$'
+      authorization_flow: !Find [authentik_flows.flow, [slug, default-provider-authorization-explicit-consent]]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
+      access_token_validity: minutes=10
+      refresh_token_validity: days=30
+      property_mappings:
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-openid]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-profile]]
+        - !Find [authentik_providers_oauth2.scopemapping, [managed, goauthentik.io/providers/oauth2/scope-offline_access]]
+        - !KeyOf scope-email-verified
+  - model: authentik_core.application
+    identifiers: { slug: mcp-vscode }
+    conditions: [!Env STACK_MCP_VSCODE_OIDC_SECRET]
+    attrs:
+      name: VS Code assistant
+      slug: mcp-vscode
+      provider: !KeyOf provider-mcp-vscode
+      meta_launch_url: blank://blank
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mcp-vscode]], group: !Find [authentik_core.group, [name, admins]] }
+    conditions: [!Env STACK_MCP_VSCODE_OIDC_SECRET]
+    attrs: { order: 0 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mcp-vscode]], group: !Find [authentik_core.group, [name, authentik Admins]] }
+    conditions: [!Env STACK_MCP_VSCODE_OIDC_SECRET]
     attrs: { order: 1 }

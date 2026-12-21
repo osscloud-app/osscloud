@@ -1247,7 +1247,7 @@ export default [
     async run({ campaign_id, after_email_id, when = 'sent', wait_days = 0, title, details, due_days = 0, assignee, ...a }, ctx) {
       const mkt = ctx.apps.marketing;
       const hook = ctx.apps.crm && ctx.apps.crm.taskHook;
-      if (!hook) throw fail('CRM task steps need the CRM set up for Claude in this workspace. Ask your workspace admin.');
+      if (!hook) throw fail('CRM task steps need the CRM set up for the AI assistant in this workspace. Ask your workspace admin.');
       if (!ctx.can.member('crm')) throw fail('You need the CRM to add CRM task steps. Ask your workspace admin.');
       if (after_email_id == null && when !== 'sent') throw fail('Say which email the click is in (after_email_id).');
       if (when === 'not_clicked' && !wait_days) throw fail('Say how many days to wait for a click.');
@@ -1351,7 +1351,7 @@ export default [
       }
       if ([title, details, due_days, assignee].some((x) => x != null)) {
         if (!isTaskStep(ev)) throw fail(`Step ${step_id} isn't a CRM task step.`);
-        if (!ctx.apps.crm) throw fail('CRM task steps need the CRM set up for Claude in this workspace. Ask your workspace admin.');
+        if (!ctx.apps.crm) throw fail('CRM task steps need the CRM set up for the AI assistant in this workspace. Ask your workspace admin.');
         const v = taskValues(ev);
         let who = { email: v.assignee };
         if (assignee != null) {
@@ -1633,7 +1633,7 @@ export default [
     name: 'marketing_add_notes', app: 'marketing', write: true, title: 'Add notes to marketing contacts',
     description: 'Add a note to each of up to 100 contacts in Email marketing, for example from a spreadsheet\'s rows. Each row names the contact by email; '
       + 'rows whose email matches no contact, or more than one, are skipped and listed rather than guessed. A contact can get several notes. '
-      + 'Each note says it was added through Claude, and for whom. Show the person the rows and the note text before adding them.',
+      + 'Each note says which AI app added it, and for whom. Show the person the rows and the note text before adding them.',
     input: {
       properties: {
         notes: {

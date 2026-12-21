@@ -6,7 +6,7 @@
 // a page shared by several people can be handed to someone else on that page
 // (Booking's change-owner API, BOOKING_OWNER_API_SECRET).
 
-import { fail, str, limit, isEmail } from './util.mjs';
+import { fail, str, limit, isEmail, via } from './util.mjs';
 
 const day = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 
@@ -108,7 +108,7 @@ export default [
       if (!them) throw fail(`${new_owner_email} isn't on this booking's page. People on it: ${people.map((x) => x.email).join(', ')}.`);
       if (to === page.owner_email) throw fail(`${them.name || to} already holds this booking.`);
       const r = await ctx.apps.booking.owner('POST', '/api/bookings/change-owner', {
-        json: { bookingUid: booking_uid, newOwnerEmail: to, reason: [`Claude, for ${me}`, reason].filter(Boolean).join(': ') },
+        json: { bookingUid: booking_uid, newOwnerEmail: to, reason: [`${via(ctx)}, for ${me}`, reason].filter(Boolean).join(': ') },
         ok: 'any',
       });
       if (r.status !== 200) {

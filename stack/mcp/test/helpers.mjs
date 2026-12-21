@@ -40,4 +40,4 @@ export function fakeRequest(routes) {
   return request;
 }
 
-export const user = (groups, over = {}) => ({ sub: 'u1', email: 'jane@acme.example', name: 'Jane Doe', username: 'jane', groups, ...over });
+export const user = (groups, over = {}) => ({ sub: 'u1', email: 'jane@acme.example', name: 'Jane Doe', username: 'jane', via: 'Claude', groups, ...over });

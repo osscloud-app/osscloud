@@ -7,7 +7,7 @@ import { str, limit } from './util.mjs';
 const LABEL = {
   crm: 'CRM', chat: 'Chat', booking: 'Booking', sign: 'Sign', invoice: 'Invoices', pm: 'Projects',
   marketing: 'Email marketing', vault: 'Passwords', notetaker: 'Notetaker', status: 'Status page',
-  helpdesk: 'Help desk', assistant: 'Claude assistant',
+  helpdesk: 'Help desk', assistant: 'AI assistant',
 };
 
 function person(u) {

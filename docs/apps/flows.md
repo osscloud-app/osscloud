@@ -38,7 +38,7 @@ Then:
 1. Open it. If n8n asks to set up an owner account, fill in my name and email, and let me type the password myself.
 2. Open Workflows and list the ones whose names start with "Provision", with whether each is active (published). Don't change any of them.
 3. Open Executions and tell me about any failed runs from the last day, with the workflow name and the error.
-4. If we use the Claude assistant: open Settings → n8n API and create an API key named Claude assistant. Stop and let me copy it into the password manager myself.
+4. If we use the AI assistant: open Settings → n8n API and create an API key named AI assistant. Stop and let me copy it into the password manager myself.
 
 Don't edit, delete or deactivate any workflow. At the end, tell me what's done and what looks wrong.
 ```
@@ -62,7 +62,7 @@ In the workspace folder on the server:
 2. Run `scripts/setup-provisioning.sh`. It imports and publishes the provisioning workflows (`stack/n8n/workflows/`), gives n8n the keys it needs for each app, and starts syncing. `scripts/new-workspace.sh` runs it with `--live` for you.
    - **On a workspace that already has people,** it starts in dry run. It puts everyone (except the platform admin) into the groups of the apps they can use today, and admins become app admins, so nobody loses access. Check the People page in the launcher, remove what people shouldn't have, then run `scripts/setup-provisioning.sh --live`.
 3. Re-run `scripts/setup-provisioning.sh` after turning on another app or changing mail settings. It keeps the live and paused switches as they are.
-4. **After the admin's steps**, for the Claude assistant: store the n8n API key the company's admin made, from the clipboard, then restart the assistant:
+4. **After the admin's steps**, for the AI assistant: store the n8n API key the company's admin made, from the clipboard, then restart the assistant:
    ```bash
    pbpaste | ssh <server> 'cd <workspace folder> && scripts/set-key.sh N8N_API_KEY'
    ```

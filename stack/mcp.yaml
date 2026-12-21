@@ -1,6 +1,7 @@
-# mcp: the workspace's MCP server (assistant profile). Claude
-# connects to https://<MCP_HOST>/mcp as a custom connector; people sign in
-# through Authentik and get tools for the apps People gives them.
+# mcp: the workspace's MCP server (assistant profile). Claude, ChatGPT,
+# Copilot Studio and VS Code connect to https://<MCP_HOST>/<app path> as a
+# custom connector; people sign in through Authentik and get tools for the
+# apps People gives them.
 # One process, no npm dependencies, on the stock Node image. Set up with
 # scripts/setup-mcp.sh.
 

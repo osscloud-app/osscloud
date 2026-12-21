@@ -1,6 +1,6 @@
-# Claude assistant
+# AI assistant
 
-With this connector, people can chat in Claude (web, desktop, mobile, or Claude Code) and have it read and change data across their workspace's apps. Some examples:
+With this connector, people can chat in Claude, ChatGPT, Microsoft Copilot Studio or VS Code and have it read and change data across their workspace's apps. Some examples:
 
 - "Who is ann@globex.example and what do we have on her?"
 - "Add a note on her CRM record about today's call, and a follow-up task for Friday."
@@ -12,14 +12,15 @@ With this connector, people can chat in Claude (web, desktop, mobile, or Claude 
 - "What social posts are waiting for approval? Check them against our rules." Then: "Approve 1 and 3, reject 2."
 - "Draft a LinkedIn and an X post about our new guide at https://acme.example/guide." Then: "Schedule 1 in the queue and 2 on Tuesday at 9."
 
-Each person signs in with their work account. Claude only gets the apps they have in People. The code is in `stack/mcp/`.
+Each person signs in with their work account. The AI app only gets the apps they have in People. The code is in `stack/mcp/`.
 
 ## Switch it on (per workspace)
 
-1. Add `assistant` to `COMPOSE_PROFILES` in `.env`, and run `scripts/gen-secrets.sh --add-missing` to get `MCP_OIDC_SECRET`, `MCP_N8N_SECRET` and `MCP_CALCOM_DB_PASSWORD`. `MCP_HOST` defaults to `mcp.<DOMAIN>`. The front door's wildcard already covers it, so no DNS or edge change is needed.
+1. Add `assistant` to `COMPOSE_PROFILES` in `.env`, and run `scripts/gen-secrets.sh --add-missing` to get `MCP_OIDC_SECRET`, the other AI apps' `MCP_*_OIDC_SECRET`, `MCP_N8N_SECRET` and `MCP_CALCOM_DB_PASSWORD`. To turn an AI app off, leave its secret empty. `MCP_HOST` defaults to `mcp.<DOMAIN>`. The front door's wildcard already covers it, so no DNS or edge change is needed.
 2. Run `scripts/setup-mcp.sh`. It:
-   - restarts Authentik if needed, so it picks up the "Claude assistant" sign-in client;
+   - restarts Authentik if needed, so it picks up the AI apps' sign-in clients;
    - makes the Assistant bot in Chat;
+   - switches on Email marketing's API and makes its `mautic-api` user, so the Email marketing tools work with or without Automations;
    - sets up Booking's read-only access through n8n;
    - starts the server;
    - lists the keys still missing.
@@ -36,18 +37,24 @@ Each person signs in with their work account. Claude only gets the apps they hav
    | Automations | `N8N_API_KEY` | n8n → Settings → n8n API |
 
    The help desk, Invoices, email marketing, Chat, Booking, Notetaker (`NOTETAKER_KEY`, as the launcher uses it) and People use keys the stack already has.
-4. In People, give "Claude assistant" to whoever should use it.
+4. In People, give "AI assistant" to whoever should use it.
 
-## Connect Claude (each person, once)
+## Connect an AI app (each person, once)
 
-In Claude: Settings → Connectors → Add custom connector.
+The assistant works in Claude, ChatGPT, Microsoft Copilot Studio and VS Code. Each app has its own address and OAuth client; a connection made for one app doesn't work at another's address. `scripts/setup-mcp.sh` prints each app's details, and `scripts/setup-mcp.sh --show-secret <app>` prints only that app's client secret (`claude`, `chatgpt`, `copilot` or `vscode`). An app whose secret is empty in `.env` can't sign in.
 
-- **URL:** `https://mcp.<domain>/mcp` (one connector per workspace, e.g. Acme and Globex separately)
-- **OAuth client:** "Use your own OAuth client"
-- **Client ID:** `mcp`
-- **Client secret:** `MCP_OIDC_SECRET` from the workspace's `.env` (`scripts/setup-mcp.sh --show-secret` prints only that and changes nothing)
+| App | Connector URL | Client ID | Client secret in `.env` |
+|---|---|---|---|
+| Claude (web, desktop, mobile, Claude Code) | `https://mcp.<domain>/mcp` | `mcp` | `MCP_OIDC_SECRET` |
+| ChatGPT | `https://mcp.<domain>/chatgpt` | `mcp-chatgpt` | `MCP_CHATGPT_OIDC_SECRET` |
+| Microsoft Copilot Studio | `https://mcp.<domain>/copilot` | `mcp-copilot` | `MCP_COPILOT_OIDC_SECRET` |
+| VS Code (GitHub Copilot) | `https://mcp.<domain>/vscode` | `mcp-vscode` | `MCP_VSCODE_OIDC_SECRET` |
 
-Claude opens the workspace's sign-in page and asks for consent. After that the connector stays signed in, renewing its sign-in for up to 30 days at a time. For a team or enterprise plan, an owner can add the connector once for everyone, and each person still signs in themselves.
+Add one connector per workspace (Acme and Globex separately). The app opens the workspace's sign-in page and asks for consent. After that the connector stays signed in, renewing its sign-in for up to 30 days at a time.
+
+### Claude
+
+In Claude: Settings → Connectors → Add custom connector. Enter the URL, choose "Use your own OAuth client", and enter the client ID and secret. For a team or enterprise plan, an owner can add the connector once for everyone, and each person still signs in themselves.
 
 In Claude Code, add it with the same client. It asks for the secret, and keeps it in the keychain:
 
@@ -57,9 +64,35 @@ claude mcp add --transport http --client-id mcp --client-secret --callback-port 
 
 Then run `/mcp` → the server → Authenticate, and sign in in the browser. Its callback, `http://localhost:33418/callback`, is allowed. Authentik accepts any localhost port, so another `--callback-port` works too.
 
-## What Claude can do
+### ChatGPT
 
-Tools show only for apps the person has in People. **Bold** ones change something. Each one needs your yes, word for word: Claude shows what will change, asks, and passes your reply with the call. The server refuses a change without one. Nothing is deleted, except a marketing campaign that is inactive and that no contact has ever entered.
+Custom MCP apps need ChatGPT's developer mode, which only some plans have; turn it on in ChatGPT's settings. Then add a custom app (connector):
+
+- **MCP server URL:** `https://mcp.<domain>/chatgpt`
+- **Authentication:** OAuth. In the advanced OAuth settings, enter the client ID and secret, and leave the registration URL empty.
+
+ChatGPT's callback (`https://chatgpt.com/connector_platform_oauth_redirect`, or `https://chatgpt.com/connector/oauth/<id>`) is already allowed.
+
+### Microsoft Copilot Studio
+
+In the agent, add a tool and choose Model Context Protocol:
+
+- **Server URL:** `https://mcp.<domain>/copilot`
+- **Authentication:** OAuth 2.0, type **Manual**
+- **Client ID** and **Client secret**
+- **Authorization URL:** `https://auth.<domain>/application/o/authorize/`
+- **Token URL template** and **Refresh URL:** `https://auth.<domain>/application/o/token/`
+- **Scopes:** `openid email profile offline_access`
+
+Copilot Studio's callback on `https://global.consent.azure-apim.net/redirect/…` is already allowed. Each person then creates their own connection when the agent first uses a tool.
+
+### VS Code (GitHub Copilot)
+
+Add an HTTP MCP server (Command Palette → **MCP: Add Server**) with the URL `https://mcp.<domain>/vscode`. When it starts, VS Code asks for the client ID and secret, because the server offers no automatic client sign-up, and keeps the secret in its secret storage. Then sign in in the browser. VS Code's callbacks (`http://127.0.0.1:33418/` and `https://vscode.dev/redirect`) are allowed; any local port works.
+
+## What the assistant can do
+
+Tools show only for apps the person has in People. **Bold** ones change something. Each one needs your yes, word for word: the assistant shows what will change, asks, and passes your reply with the call. The server refuses a change without one. Nothing is deleted, except a marketing campaign that is inactive and that no contact has ever entered.
 
 | App | Tools |
 |---|---|
@@ -77,7 +110,7 @@ Tools show only for apps the person has in People. **Bold** ones change somethin
 | Status page | `status_current`, `status_incidents`; status page admins: **`status_create_incident`**, **`status_update_incident`** |
 | Automations (workspace admins) | `automation_list`, **`automation_run`** |
 | People (workspace admins) | `people_list`, `people_get` (read only) |
-| Deal rooms (`rooms` profile; people with the CRM) | `rooms_list` (search, column filters, sorting), `room_get`, `room_templates`, `room_blocks`, `room_versions`, `room_activity`, **`room_create`** (from a template), **`room_update`** (the page's blocks, or an onboarding room's Onboarding or Support tab; drafts only: Claude gives the preview link), **`room_style`** (the room's design, or one block's look), **`room_apply_template`**, **`room_add_file`** (from a public https address; a PDF for one tab, or every tab), **`room_update_file`**, **`room_remove_file`**, **`room_add_person`** (adds them to People; returns the room link; nothing is sent), **`room_send_proposal`** (the proposal email: shows the draft, sends only when you say), **`room_reset_link`**, **`room_remove_person`**, **`room_publish`** (only when you ask; an onboarding room's tabs must be ready to share, or you say to publish anyway), **`room_discard_changes`** (back to the last published version; only when you ask), **`room_outcome`** (won, lost, close or reopen), **`room_onboarding`** (draft a tab before the win, start one again, start the tabs, show or hide one; open the team's tab layout or a template's), **`room_settings`** (the Onboarding and Support tabs after a win), **`room_invitation`** (approve or decline a customer's invitation or an access request), **`room_archive`** (close without changing the deal), **`room_save_template`**, **`room_delete_template`**, **`room_link_deal`** (a CRM deal, optionally with its people), **`room_unlink_deal`**, `room_deal_people`, **`room_add_deal_people`**, **`room_chat`** (read it; turn the chat box on or off), **`room_acceptance`** (where Accept and sign stands; check now, or clear an unsigned one), `room_library`, **`room_library_add`**, **`room_library_remove`**, **`room_add_from_library`**, **`room_my_defaults`**, `room_on_now` ([apps/rooms.md](apps/rooms.md)) |
+| Deal rooms (`rooms` profile; people with the CRM) | `rooms_list` (search, column filters, sorting), `room_get`, `room_templates`, `room_blocks`, `room_versions`, `room_activity`, **`room_create`** (from a template), **`room_update`** (the page's blocks, or an onboarding room's Onboarding or Support tab; drafts only: the assistant gives the preview link), **`room_style`** (the room's design, or one block's look), **`room_apply_template`**, **`room_add_file`** (from a public https address; a PDF for one tab, or every tab), **`room_update_file`**, **`room_remove_file`**, **`room_add_person`** (adds them to People; returns the room link; nothing is sent), **`room_send_proposal`** (the proposal email: shows the draft, sends only when you say), **`room_reset_link`**, **`room_remove_person`**, **`room_publish`** (only when you ask; an onboarding room's tabs must be ready to share, or you say to publish anyway), **`room_discard_changes`** (back to the last published version; only when you ask), **`room_outcome`** (won, lost, close or reopen), **`room_onboarding`** (draft a tab before the win, start one again, start the tabs, show or hide one; open the team's tab layout or a template's), **`room_settings`** (the Onboarding and Support tabs after a win), **`room_invitation`** (approve or decline a customer's invitation or an access request), **`room_archive`** (close without changing the deal), **`room_save_template`**, **`room_delete_template`**, **`room_link_deal`** (a CRM deal, optionally with its people), **`room_unlink_deal`**, `room_deal_people`, **`room_add_deal_people`**, **`room_chat`** (read it; turn the chat box on or off), **`room_acceptance`** (where Accept and sign stands; check now, or clear an unsigned one), `room_library`, **`room_library_add`**, **`room_library_remove`**, **`room_add_from_library`**, **`room_my_defaults`**, `room_on_now` ([apps/rooms.md](apps/rooms.md)) |
 | Sales setup (workspace admins) | `sales_setup_get`, `sales_setup_change` (proposes only), **`sales_setup_confirm`**, `sales_setup_history`, `sales_setup_undo` (proposes only); see below |
 | Social media (TryPost) | `social_connect`, `social_channels`, `social_calendar`, `social_list_drafts`, `social_list_pending`, `social_find`, `social_ideas`, `social_brand` (brand voice and the images it can make), **`social_draft`** (drafts only), **`social_make_image`** (branded cards; AI pictures after a yes to their cost), **`social_schedule`**, **`social_review`** (notes only), **`social_approve`**, **`social_edit`**, **`social_add_idea`**, `social_results` (a period against the one before, top posts, each channel), `social_channel_insights` (one channel, with its best posts), `social_post_results` (one published post) |
 | Notetaker | `notetaker_list_meetings` (yours, or the team's filed on a CRM contact; with words, the moments they were said), `notetaker_get_meeting` (a meeting or phone call from that list: summary and action items, and the transcript if asked), **`notetaker_send`** (into a Zoom, Meet or Teams meeting, optionally filed on a CRM person or company) |
@@ -87,8 +120,8 @@ Tools show only for apps the person has in People. **Bold** ones change somethin
 - **Nothing is sent to customers from chat.** Invoices, quotes and signing requests are drafts: open the link, check, and send from the app. There are no tools for help desk replies or new tickets. Adding someone to a marketing segment can start that segment's campaigns, so check the segment first. Marketing emails are saved unpublished, with an unsubscribe link: check and publish them in Email marketing. A published email can't be changed from chat.
 - **No Passwords (Vaultwarden) tools.**
 - **People access is read-only.** Access is changed on the People page.
-- **Every change is marked "via Claude for <name>"** in the app, except status page updates, signing drafts and Tables records (shown in Tables as made by "Tables (service)"), which are recorded only in the audit log.
-- **Every call is logged** in the `mcp_data` volume, `audit-YYYY-MM.jsonl`: who, which tool, the arguments, your yes (`args.user_reply`) for a change, whether it worked.
+- **Every change is marked "via <AI app> for <name>"** in the app (for example "via ChatGPT for Ann Lee"), except status page updates, signing drafts and Tables records (shown in Tables as made by "Tables (service)"), which are recorded only in the audit log.
+- **Every call is logged** in the `mcp_data` volume, `audit-YYYY-MM.jsonl`: who, from which AI app (`via`), which tool, the arguments, your yes (`args.user_reply`) for a change, whether it worked.
 
 ### Email marketing tools
 
@@ -121,7 +154,7 @@ Tools show only for apps the person has in People. **Bold** ones change somethin
 - These two and `marketing_get_email` flag a postal address in the body that the `{unsubscribe_text}` footer would repeat. They compare with the footer text `scripts/setup-mautic.sh` copies to the assistant, so re-run it after changing the footer in Email marketing.
 
 **Campaigns:**
-- **`marketing_create_campaign`**: saved inactive. A segment, then emails with waits in days or set dates, optionally held to certain hours and days. Claude asks whether it's cold outreach and, if so, puts it in the "Daily limit" category.
+- **`marketing_create_campaign`**: saved inactive. A segment, then emails with waits in days or set dates, optionally held to certain hours and days. The assistant asks whether it's cold outreach and, if so, puts it in the "Daily limit" category.
 - **`marketing_update_campaign`**: name, description, category.
 - A new campaign goes in a category: the one you name, or "Daily limit" for cold outreach.
 - **`marketing_set_campaign_daily_limit`**: puts a campaign in the "Daily limit" category, or moves it out to the category you name.
@@ -158,20 +191,20 @@ Tools show only for apps the person has in People. **Bold** ones change somethin
 
 **Categories:**
 - Every new email, campaign, form, segment, asset and landing page goes in a category. `marketing_list_categories` lists them by kind, with the ones for any kind of item. **`marketing_create_category`** adds one for one kind, or for every kind, with an optional description and colour; one with the same name and kind is returned instead of made again.
-- Campaigns in "Daily limit" take at most the number of new contacts a day set in Email marketing under Configuration > Campaign Settings > Daily Limit for New Contacts. Claude makes that category the first time it's needed.
+- Campaigns in "Daily limit" take at most the number of new contacts a day set in Email marketing under Configuration > Campaign Settings > Daily Limit for New Contacts. The assistant makes that category the first time it's needed.
 
 ## Send times in Email marketing
 
-Ask Claude for a time, for example "a segment email to the newsletter list on 15 January at 9 am", or "in campaign 4, send the second email two days later, between 9 and 9:30 on weekdays".
+Ask the assistant for a time, for example "a segment email to the newsletter list on 15 January at 9 am", or "in campaign 4, send the second email two days later, between 9 and 9:30 on weekdays".
 
-- **Segment emails:** Claude saves the email unpublished, for its segments, with **Activate at** set to the send time. Nothing goes out until someone publishes it in Email marketing. If it is published after that time, it starts sending straight away. It also goes to people added to those segments later, until it is unpublished.
-- **Campaign steps:** a step waits a number of days, or runs on a set date and time (`send_on`). Contacts who reach a dated step after its time get it straight away. A step on a not-clicked path always waits in days. A step can also be held to hours (`between`, such as `09:00-09:30` for about 9 am) and days (`days`, such as weekdays). A wait that ends outside them runs at the next allowed time. Email marketing applies no hours or days to a step straight after a click check's not-clicked path, so there Claude adds a **Wait for a click** step (a tag change with no tags, so it changes nothing) that holds the wait, with the step under it keeping the hours and days. Claude shows the two as one step and removes them together.
+- **Segment emails:** The assistant saves the email unpublished, for its segments, with **Activate at** set to the send time. Nothing goes out until someone publishes it in Email marketing. If it is published after that time, it starts sending straight away. It also goes to people added to those segments later, until it is unpublished.
+- **Campaign steps:** a step waits a number of days, or runs on a set date and time (`send_on`). Contacts who reach a dated step after its time get it straight away. A step on a not-clicked path always waits in days. A step can also be held to hours (`between`, such as `09:00-09:30` for about 9 am) and days (`days`, such as weekdays). A wait that ends outside them runs at the next allowed time. Email marketing applies no hours or days to a step straight after a click check's not-clicked path, so there the assistant adds a **Wait for a click** step (a tag change with no tags, so it changes nothing) that holds the wait, with the step under it keeping the hours and days. The assistant shows the two as one step and removes them together.
 - **Time zones:** dates and times are in the workspace's `TIME_ZONE` unless you name another. Hours and days are in each contact's own time zone when Email marketing has one, otherwise in `TIME_ZONE`. `scripts/setup-mautic.sh` makes `TIME_ZONE` Mautic's default time zone.
-- Steps set to a single hour in Email marketing (**at a specific time**) run straight away once that hour has passed for the day. Claude shows them as `at_hour` but sets hours as a range.
+- Steps set to a single hour in Email marketing (**at a specific time**) run straight away once that hour has passed for the day. The assistant shows them as `at_hour` but sets hours as a range.
 
 ## CRM tasks from a campaign
 
-Ask Claude for call or follow-up tasks inside a campaign, for example "in campaign 4, a call task 3 days after the intro email and another a week after it, both for me, with this script". Claude adds a step to the inactive campaign for each task. When a contact reaches a step, a task is made on their CRM person:
+Ask the assistant for call or follow-up tasks inside a campaign, for example "in campaign 4, a call task 3 days after the intro email and another a week after it, both for me, with this script". The assistant adds a step to the inactive campaign for each task. When a contact reaches a step, a task is made on their CRM person:
 
 - It goes to the CRM member named (by default the person who asked), due on the day the step runs (or a set number of days later).
 - A step can run a set number of days after people join the campaign, after an email is sent, or after a contact clicks (or doesn't click) a link in an email.
@@ -182,20 +215,20 @@ Ask Claude for call or follow-up tasks inside a campaign, for example "in campai
 
 ## Social media: drafts, scheduling, approvals and edits
 
-Needs the `social` profile (docs/SOCIAL.md), `MCP_SOCIAL_KEY` in `.env` (`scripts/gen-secrets.sh --add-missing`), then `docker compose up -d mcp caddy`. People need Social and Claude assistant in People.
+Needs the `social` profile (docs/SOCIAL.md), `MCP_SOCIAL_KEY` in `.env` (`scripts/gen-secrets.sh --add-missing`), then `docker compose up -d mcp caddy`. People need Social and AI assistant in People.
 
-- **Connect once:** the first time, Claude gives a link. Open it, click **Authorize** in TryPost, then ask again. This connects the person's own TryPost account; the company's X, LinkedIn, Facebook and Instagram channels are already connected in TryPost, and nobody connects a personal social account.
+- **Connect once:** the first time, the assistant gives a link. Open it, click **Authorize** in TryPost, then ask again. This connects the person's own TryPost account; the company's X, LinkedIn, Facebook and Instagram channels are already connected in TryPost, and nobody connects a personal social account.
 - **Channels and calendar:** "which channels do we have?" lists each with its network and text limit. "What's on this week?" shows the posts from Monday to Sunday (or the dates you give) with time, channel, status and text, the free queue slots of channels with posting times, and the last 7 days' results per channel. Times are in the workspace's `TIME_ZONE`.
-- **Draft:** ask for posts and say which channels. Claude writes a text for each channel and saves them in TryPost as **drafts**; nothing is published or scheduled. Links get `utm_source=<network>`, `utm_medium=social` and `utm_campaign=<name>` (the campaign name you give, or `social-<today's date>`); links that already have `utm_` tags are left alone. With Links on (the `links` profile), each link becomes a short link to that tagged address, tagged `social`, the network and the campaign. On Instagram, whose captions don't link, each link is written as its bare address (`example.com/demo`, or the short link's). A text over the channel's limit (after tagging) is refused and nothing is saved. Claude shows each draft with a number and its exact final text. An image can be added by its public https address.
-- **Schedule:** "show my drafts" lists your drafts (or the whole team's, if you ask) with numbers. Reply with the numbers and times, for example "schedule 1 in the queue and 2 on 4 May at 9". Only what the reply names is scheduled; "queue" takes the channel's next free slot (the channel needs posting times in TryPost). If your posts need approval in TryPost, they go to **Approvals** instead and publish only once approved; Claude says so.
-- **Brand voice:** before writing posts Claude reads the company's brand voice (People → Branding → Brand voice) and writes in it. Ask "what's our brand voice?" to see it.
-- **Images:** ask for a branded image: a tip, quote, stat, announcement or blog cover card with the company's logo, colours and font, in square (1080 × 1080), Instagram portrait (1080 × 1350) and landscape (1200 × 675) sizes. Claude shows a preview. Ask it to put the image on the drafts, and each channel gets the size that suits it. Cards are free.
-- **AI pictures:** where `SOCIAL_OPENAI_API_KEY` is set, Claude can also make a picture (a photo or illustration from a description) in the brand frame, with the real logo beside it. Each one is billed to the company's OpenAI account, so Claude asks before making one; one per request, and `SOCIAL_AI_PICTURES_PER_DAY` a day for the workspace.
+- **Draft:** ask for posts and say which channels. The assistant writes a text for each channel and saves them in TryPost as **drafts**; nothing is published or scheduled. Links get `utm_source=<network>`, `utm_medium=social` and `utm_campaign=<name>` (the campaign name you give, or `social-<today's date>`); links that already have `utm_` tags are left alone. With Links on (the `links` profile), each link becomes a short link to that tagged address, tagged `social`, the network and the campaign. On Instagram, whose captions don't link, each link is written as its bare address (`example.com/demo`, or the short link's). A text over the channel's limit (after tagging) is refused and nothing is saved. The assistant shows each draft with a number and its exact final text. An image can be added by its public https address.
+- **Schedule:** "show my drafts" lists your drafts (or the whole team's, if you ask) with numbers. Reply with the numbers and times, for example "schedule 1 in the queue and 2 on 4 May at 9". Only what the reply names is scheduled; "queue" takes the channel's next free slot (the channel needs posting times in TryPost). If your posts need approval in TryPost, they go to **Approvals** instead and publish only once approved; the assistant says so.
+- **Brand voice:** before writing posts the assistant reads the company's brand voice (People → Branding → Brand voice) and writes in it. Ask "what's our brand voice?" to see it.
+- **Images:** ask for a branded image: a tip, quote, stat, announcement or blog cover card with the company's logo, colours and font, in square (1080 × 1080), Instagram portrait (1080 × 1350) and landscape (1200 × 675) sizes. The assistant shows a preview. Ask it to put the image on the drafts, and each channel gets the size that suits it. Cards are free.
+- **AI pictures:** where `SOCIAL_OPENAI_API_KEY` is set, the assistant can also make a picture (a photo or illustration from a description) in the brand frame, with the real logo beside it. Each one is billed to the company's OpenAI account, so the assistant asks before making one; one per request, and `SOCIAL_AI_PICTURES_PER_DAY` a day for the workspace.
 - **Results:** "how did our posts do this month?" gives the period's posts, followers, reactions, comments, impressions, clicks and engagement against the period before, the top posts and each channel's results. Ask about one channel for its best posts, or about one post. TryPost reads results from the networks about once a day.
 - **Ideas:** "what ideas do we have?" lists the ideas board with stages. "Add an idea: …" adds one, with notes and a stage if you name one.
-- **Approve:** ask what's waiting. Claude lists each post with a number, its channel, when it publishes, and its exact text and media. Reply with the numbers, for example "approve 1 and 3, reject 2 because the link is wrong". Only what the reply names is approved or rejected. TryPost decides who may approve: the owner, admins and members not set to "Needs approval".
-- **Review:** "check them against our rules" saves Claude's findings as notes on the posts. Put the rules in the Claude project's instructions.
-- **Change a post:** paste its text into the chat and say what to change. Claude finds it (curly quotes, spacing and partial text are fine), shows the new text, and changes it only after you say yes. A scheduled post then goes back to waiting for approval (label "Edited, needs approval" in TryPost) and won't publish until someone approves it again; it keeps its time.
+- **Approve:** ask what's waiting. The assistant lists each post with a number, its channel, when it publishes, and its exact text and media. Reply with the numbers, for example "approve 1 and 3, reject 2 because the link is wrong". Only what the reply names is approved or rejected. TryPost decides who may approve: the owner, admins and members not set to "Needs approval".
+- **Review:** "check them against our rules" saves the assistant's findings as notes on the posts. Put the rules in the project's or custom instructions of the AI app.
+- **Change a post:** paste its text into the chat and say what to change. The assistant finds it (curly quotes, spacing and partial text are fine), shows the new text, and changes it only after you say yes. A scheduled post then goes back to waiting for approval (label "Edited, needs approval" in TryPost) and won't publish until someone approves it again; it keeps its time.
 - **Every draft, schedule, approval, rejection and edit adds a note on the post** with who did it and their reply.
 - A numbered list is valid for 30 minutes. A post that changed since it was listed is skipped; ask for the list again.
 - **Sign-ins** are kept encrypted in the `mcp_data` volume (`social.json`). `social_connect` with "reconnect" makes a new link.
@@ -204,10 +237,10 @@ Needs the `social` profile (docs/SOCIAL.md), `MCP_SOCIAL_KEY` in `.env` (`script
 
 The sales setup is what the sales flows work from: the team, deal stages and how long a deal may sit in each, which tasks count as sales steps, when customers can be called, and whether each flow is off, in trial or on. A new workspace starts blank, with every flow off.
 
-- **With Claude:** a workspace admin asks something like "set up our sales flow". Claude goes one part at a time, offers the usual answer, and fills in what it can look up (people from People). For each part it shows a card of what would change and saves it only after you say yes. Later changes work the same way ("Ann works Tuesdays to Saturdays now"), and so does undoing one ("undo the last change").
+- **With the assistant:** a workspace admin asks something like "set up our sales flow". The assistant goes one part at a time, offers the usual answer, and fills in what it can look up (people from People). For each part it shows a card of what would change and saves it only after you say yes. Later changes work the same way ("Ann works Tuesdays to Saturdays now"), and so does undoing one ("undo the last change").
 - **On the page:** People > **Sales** shows every part with its current answers and the list of changes. **Edit** a part and **Save**; **Undo** on a change puts back what it changed. Empty fields start with the usual answer when you edit them.
 - **Trial:** a flow set to trial posts in chat what it would do, without doing it.
-- Every saved change keeps who made it, when, and whether it came from Claude or the page. A change can't be undone once its fields have been changed again; change them directly instead.
+- Every saved change keeps who made it, when, and whether it came from an AI app (which one) or the page. A change can't be undone once its fields have been changed again; change them directly instead.
 - Needs the assistant (this page): without it the Sales tab says so. The setup is kept in the `sales_setup` volume (`sales-setup.json`, with every change in `sales-setup-history.jsonl`), which Deal rooms reads too; a setup saved before this was in `mcp_data` and is copied over on the first start, and `LAUNCHER_API_KEY` must be in `.env` (it already is when the launcher works). After an update, run `docker compose up -d mcp caddy`.
 
 ## Add a job of your own (Automations)
@@ -215,16 +248,17 @@ The sales setup is what the sales flows work from: the team, deal stages and how
 For something multi-step ("onboard a client: CRM company, Plane project, welcome post in #ops"), build it in n8n instead of new code:
 
 1. Start the workflow with a **Webhook** node: method POST, Authentication "Header Auth" with the credential **Assistant webhook secret**, and Respond "Using 'Respond to Webhook' node".
-2. Describe the inputs it expects in the Webhook node's **Notes**. Claude reads them, for example `input: { company: string, owner_email: string }`.
-3. The body arrives as `{ input, requested_by: { name, email }, via: "claude" }`.
+2. Describe the inputs it expects in the Webhook node's **Notes**. The assistant reads them, for example `input: { company: string, owner_email: string }`.
+3. The body arrives as `{ input, requested_by: { name, email }, via }`, where `via` is `claude`, `chatgpt`, `copilot` or `vscode`.
 4. Tag the workflow `assistant` and publish it. It shows in `automation_list` for workspace admins.
 
 ## Troubleshooting
 
-- **The connector says it can't sign in or find the authorization server:** check that `https://mcp.<domain>/.well-known/oauth-protected-resource` answers. If Claude can't find Authentik's metadata, set `MCP_AS_SHIM=1` and run `docker compose up -d mcp`.
-- **"Claude isn't switched on for you":** the person needs "Claude assistant" in People.
+- **The connector says it can't sign in or find the authorization server:** check that `https://mcp.<domain>/.well-known/oauth-protected-resource` answers (for another app, add its path: `/.well-known/oauth-protected-resource/chatgpt`). If the app can't find Authentik's metadata, set `MCP_AS_SHIM=1` and run `docker compose up -d mcp`.
+- **"The AI assistant isn't switched on for you":** the person needs "AI assistant" in People.
+- **Signed in, but every call is refused:** the connector uses another app's address or client ID. Each app's address and client ID go together (the table under Connect an AI app).
 - **An app's tools are missing:** its key isn't in `.env` (re-run `scripts/setup-mcp.sh` to see which), or the person doesn't have that app.
 - **"The app refused this (its key may need more access)":** the key exists but lacks a permission in that app.
 - **Social: the link opens TryPost's calendar instead of Authorize:** run `docker compose restart social` (after a change to `stack/social/sso.php`), then ask for a new link.
-- **Logs:** run `docker compose logs mcp`. Each connection is logged as "connected: <email> (<n> tools)".
-- **Testing with the MCP Inspector:** set `MCP_ALLOWED_ORIGINS=http://localhost:6274` (browsers send an Origin header, and Claude's servers don't).
+- **Logs:** run `docker compose logs mcp`. Each connection is logged as "connected: <email> from <AI app> (<n> tools)".
+- **Testing with the MCP Inspector:** set `MCP_ALLOWED_ORIGINS=http://localhost:6274` (browsers send an Origin header, and the AI apps' servers don't).

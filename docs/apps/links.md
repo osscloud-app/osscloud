@@ -79,7 +79,7 @@ In People, give Links to the people who make links. In Links, make the links the
 - **Clicks:** every visit is counted, with bots marked apart, the site it came from, the browser, and with `LINKS_GEOLITE_KEY` the country. Addresses are anonymized.
 - **Changing a link:** edit its long address in Links (or ask Claude); the short link and its QR image keep working everywhere they were posted or printed.
 - **Social posts:** with `social` on, each link to the company's own sites in a post becomes a short link to the address with its UTM tags, one per network and campaign, tagged `social`, the network and the campaign. Instagram captions get the short address without `https://`, so people can type it. In Links, filter by a campaign's tag to compare networks, or ask Claude for the campaign's clicks.
-- **The assistant** (Claude assistant in People): makes, finds and changes links, reads their clicks (by day, site and country, or per tag) and draws QR images ([ASSISTANT.md](../ASSISTANT.md)).
+- **The assistant** (AI assistant in People): makes, finds and changes links, reads their clicks (by day, site and country, or per tag) and draws QR images ([ASSISTANT.md](../ASSISTANT.md)).
 - **QR images:** in Links, from a link's menu; or ask Claude for a small, medium or large PNG.
 
 </details>

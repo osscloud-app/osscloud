@@ -1,5 +1,5 @@
 // The whole server as a process, against a fake Authentik: the sign-in
-// handshake Claude does, the group gate, and the audit log.
+// handshake the AI apps do, the group gate, and the audit log.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,14 +15,16 @@ import { keys, jwt, claims } from './helpers.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { privateKey, jwk } = keys();
 const ISS = 'https://auth.acme.test/application/o/mcp/';
+const GPT_ISS = 'https://auth.acme.test/application/o/mcp-chatgpt/';
 let groups = ['app-assistant', 'app-crm'];
 
 const ak = http.createServer((req, res) => {
   const out = (s, b) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(b)); };
   if (req.headers.host !== 'auth.acme.test') return out(400, { error: 'wrong host' });
-  if (req.url === '/application/o/mcp/jwks/') return out(200, { keys: [jwk] });
+  if (req.url === '/application/o/mcp/jwks/' || req.url === '/application/o/mcp-chatgpt/jwks/') return out(200, { keys: [jwk] });
   if (req.url === '/application/o/userinfo/') return out(200, { sub: 'u1', email: 'jane@acme.example', name: 'Jane Doe', groups });
   if (req.url === '/application/o/mcp/.well-known/openid-configuration') return out(200, { issuer: ISS, authorization_endpoint: 'https://auth.acme.test/application/o/authorize/' });
+  if (req.url === '/application/o/mcp-chatgpt/.well-known/openid-configuration') return out(200, { issuer: GPT_ISS, authorization_endpoint: 'https://auth.acme.test/application/o/authorize/' });
   return out(404, {});
 });
 
@@ -50,7 +52,7 @@ test.before(async () => {
 });
 test.after(() => { srv.kill(); ak.close(); });
 
-const rpc = (body, headers = {}) => fetch(base + '/mcp', {
+const rpc = (body, headers = {}, at = '/mcp') => fetch(base + at, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...headers },
   body: JSON.stringify(body),
@@ -123,7 +125,40 @@ test('a write is refused without the person\'s yes; with it, the yes is in the a
   assert.equal(line.args.body, 'Called today');
 });
 
-test('without "Claude assistant" in People: 403', async () => {
+test('each AI app has its own address, sign-in client and metadata', async () => {
+  const r = await (await fetch(base + '/.well-known/oauth-protected-resource/chatgpt')).json();
+  assert.equal(r.resource, 'https://mcp.acme.test/chatgpt');
+  assert.deepEqual(r.authorization_servers, ['https://mcp.acme.test/chatgpt']);
+  const as = await (await fetch(base + '/.well-known/oauth-authorization-server/chatgpt')).json();
+  assert.equal(as.issuer, 'https://mcp.acme.test/chatgpt');
+  assert.deepEqual(as.code_challenge_methods_supported, ['S256']);
+  for (const p of ['copilot', 'vscode']) {
+    assert.equal((await (await fetch(base + '/.well-known/oauth-protected-resource/' + p)).json()).resource, 'https://mcp.acme.test/' + p);
+  }
+  assert.equal((await fetch(base + '/.well-known/oauth-protected-resource/other')).status, 404);
+
+  const none = await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, {}, '/chatgpt');
+  assert.equal(none.status, 401);
+  assert.equal(none.headers.get('www-authenticate'), 'Bearer resource_metadata="https://mcp.acme.test/.well-known/oauth-protected-resource/chatgpt"');
+
+  const gpt = jwt(privateKey, claims({ iss: GPT_ISS, aud: 'mcp-chatgpt', jti: 'gpt' }));
+  assert.equal((await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { Authorization: 'Bearer ' + gpt }, '/chatgpt')).status, 200);
+  assert.equal((await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { Authorization: 'Bearer ' + gpt })).status, 401, 'a ChatGPT token at Claude\'s address');
+  assert.equal((await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { Authorization: 'Bearer ' + token() }, '/chatgpt')).status, 401, 'a Claude token at ChatGPT\'s address');
+
+  await rpc({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'crm_search', arguments: { query: 'Initech' } } }, { Authorization: 'Bearer ' + gpt }, '/chatgpt');
+  let line;
+  for (let i = 0; i < 40 && !line; i++) {
+    const file = fs.readdirSync(audit).find((f) => /^audit-\d{4}-\d{2}\.jsonl$/.test(f));
+    const last = file && fs.readFileSync(path.join(audit, file), 'utf8').trim().split('\n').pop();
+    if (last && JSON.parse(last).args.query === 'Initech') line = JSON.parse(last);
+    else await new Promise((s) => setTimeout(s, 50));
+  }
+  assert.ok(line, 'an audit line for the call');
+  assert.equal(line.via, 'ChatGPT');
+});
+
+test('without "AI assistant" in People: 403', async () => {
   groups = ['app-crm'];
   try {
     const r = await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { Authorization: 'Bearer ' + jwt(privateKey, claims({ iss: ISS, sub: 'u1', jti: 'other' })) });

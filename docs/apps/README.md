@@ -39,5 +39,5 @@ Do the server prompt first. When it's done, it lists what's left for the company
 | Deal rooms | (this repository) | [rooms.md](rooms.md) |
 | Links | Shlink | [links.md](links.md) |
 | Phone | Asterisk | [phone.md](phone.md) |
-| Claude assistant | MCP server | [assistant.md](assistant.md) |
+| AI assistant | MCP server | [assistant.md](assistant.md) |
 | Notetaker | Attendee | [notetaker.md](notetaker.md) |

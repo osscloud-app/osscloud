@@ -369,11 +369,11 @@ if (cd "$WS" && docker compose config --services) | grep -x mattermost >/dev/nul
   "$WS/scripts/setup-celebrations.sh" || echo "note: the Celebrations channel isn't set up; re-run $WS/scripts/setup-celebrations.sh." >&2
 fi
 
-# 5c) Claude assistant (assistant profile): the MCP server,
+# 5c) AI assistant (assistant profile): the MCP server,
 #     its Chat bot and the Booking workflow. Keys made by hand in some apps
 #     come later (the script lists them).
 if (cd "$WS" && docker compose config --services) | grep -x mcp >/dev/null; then
-  "$WS/scripts/setup-mcp.sh" || echo "note: the Claude assistant isn't set up; re-run $WS/scripts/setup-mcp.sh." >&2
+  "$WS/scripts/setup-mcp.sh" || echo "note: the AI assistant isn't set up; re-run $WS/scripts/setup-mcp.sh." >&2
 fi
 # 5d) The workspace's brand: BRAND_COLOR until an admin sets
 #     People > Branding. Nothing to do without one.

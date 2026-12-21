@@ -380,7 +380,7 @@ http://{$APPS_HOST} {
 	# with the key; Caddy adds the Twenty API
 	# key, which never leaves this workspace.
 	@notetaker_crm {
-		expression `{http.request.header.X-Notetaker-Key} == "{$NOTETAKER_KEY}" && size("{$NOTETAKER_KEY}") == 64 && ((method("GET") && path("/.notetaker/twenty/rest/people", "/.notetaker/twenty/rest/companies", "/.notetaker/twenty/rest/workspaceMembers")) || (method("POST") && path("/.notetaker/twenty/rest/people", "/.notetaker/twenty/rest/notes", "/.notetaker/twenty/rest/noteTargets", "/.notetaker/twenty/rest/tasks", "/.notetaker/twenty/rest/taskTargets")) || (method("DELETE") && path_regexp('^/[.]notetaker/twenty/rest/notes/[0-9a-f]+(-[0-9a-f]+)+$')))`
+		expression `{http.request.header.X-Notetaker-Key} == "{$NOTETAKER_KEY}" && size("{$NOTETAKER_KEY}") == 64 && ((method("GET") && path("/.notetaker/twenty/rest/people", "/.notetaker/twenty/rest/companies", "/.notetaker/twenty/rest/workspaceMembers", "/.notetaker/twenty/rest/tasks")) || (method("PATCH") && path_regexp('^/[.]notetaker/twenty/rest/tasks/[0-9a-f]+(-[0-9a-f]+)+$')) || (method("POST") && path("/.notetaker/twenty/rest/people", "/.notetaker/twenty/rest/notes", "/.notetaker/twenty/rest/noteTargets", "/.notetaker/twenty/rest/tasks", "/.notetaker/twenty/rest/taskTargets")) || (method("DELETE") && path_regexp('^/[.]notetaker/twenty/rest/notes/[0-9a-f]+(-[0-9a-f]+)+$')))`
 	}
 	handle @notetaker_crm {
 		uri strip_prefix /.notetaker/twenty
@@ -1387,13 +1387,13 @@ http://{$LINKS_HOST} {
 	}
 }
 
-# Claude assistant (mcp, assistant profile). Public:
-# Claude's servers call it from the internet.
-# The server itself refuses every /mcp call without a valid Authentik
+# AI assistant (mcp, assistant profile). Public: the AI apps' servers call
+# it from the internet, one address per app (/mcp is Claude's).
+# The server itself refuses every MCP call without a valid Authentik
 # sign-in, and limits calls per person. Only its own paths are served.
 http://{$MCP_HOST} {
 	import common
-	@mcp path /mcp /mcp/ /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/* /.well-known/oauth-authorization-server /.well-known/oauth-authorization-server/*
+	@mcp path /mcp /mcp/ /chatgpt /chatgpt/ /copilot /copilot/ /vscode /vscode/ /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/* /.well-known/oauth-authorization-server /.well-known/oauth-authorization-server/*
 	# The end of a person's TryPost sign-in, behind Authentik: the server
 	# checks X-Authentik-Email against who asked for the link.
 	@social_signin path /social/callback /outpost.goauthentik.io/*

@@ -1,6 +1,6 @@
 # rooms: deal rooms (rooms profile), a small website per deal at
 # https://<ROOMS_HOST>. Customers open a room's link with their work email; the sales
-# team makes and publishes rooms at /manage, or through Claude.
+# team makes and publishes rooms at /manage, or through the AI assistant.
 # One process, no npm dependencies, on the stock Node image. docs/apps/rooms.md.
 
 services:

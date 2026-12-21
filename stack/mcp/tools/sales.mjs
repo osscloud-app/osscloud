@@ -1,7 +1,7 @@
 // Sales setup (lib/sales-setup.mjs), workspace admins only: read it, propose a
 // change, confirm it after the person says yes, see the history, undo a change.
 
-import { str, int, limit } from './util.mjs';
+import { str, int, limit, via } from './util.mjs';
 import { TOPICS, overview, unanswered, show } from '../lib/sales-setup.mjs';
 
 const TOPIC = { type: 'string', enum: Object.keys(TOPICS), description: 'Which part of the setup' };
@@ -60,7 +60,7 @@ export default [
       required: ['topic', 'values'],
     },
     async run({ topic, values, note }, ctx) {
-      const p = ctx.apps.sales.propose({ topic, values, note, by: ctx.user.email, via: 'claude' });
+      const p = ctx.apps.sales.propose({ topic, values, note, by: ctx.user.email, via: via(ctx) });
       const unknown = p.change_id && topic === 'team' ? await strangers(ctx, values) : [];
       return proposal(p, unknown.length ? [`Not people in this workspace: ${unknown.join(', ')}. Add them in People, or check the address.`] : []);
     },
@@ -89,7 +89,7 @@ export default [
       + 'Workspace admins only.',
     input: { properties: { version: int('The saved change to undo', 1, 1_000_000) }, required: ['version'] },
     async run({ version }, ctx) {
-      return proposal(ctx.apps.sales.undo({ version, by: ctx.user.email, via: 'claude' }));
+      return proposal(ctx.apps.sales.undo({ version, by: ctx.user.email, via: via(ctx) }));
     },
   },
 ];

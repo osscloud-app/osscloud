@@ -53,7 +53,7 @@ const fieldSpec = {
     name: str('Field name', 100),
     type: { type: 'string', enum: FIELD_TYPES, description: 'singleLineText, longText, number, checkbox, date, singleSelect, multipleSelect, rating (1-5 stars) or user (a person in Tables)' },
     choices: { type: 'array', items: { type: 'string', maxLength: 100 }, maxItems: 50, description: 'For singleSelect and multipleSelect: the options' },
-    description: str('What the field is for. Starting it with "AI:" makes it an AI column (Claude fills it; {Field name} puts in a value)', 1000),
+    description: str('What the field is for. Starting it with "AI:" makes it an AI column (Tables fills it; {Field name} puts in a value)', 1000),
   },
   required: ['name', 'type'],
 };

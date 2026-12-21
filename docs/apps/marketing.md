@@ -61,7 +61,7 @@ Ask before anything that sends, publishes or deletes. At the end, tell me what's
 - **Optional, address check:** a second IAM user that can only check addresses, as an access-key CSV.
 - **Optional, Turnstile:** a free Cloudflare Turnstile widget for the website's hostnames and the Mautic host.
 - **Optional, CRM sync:** the CRM and Automations apps, the CRM's API key for provisioning (`PROVISION_TWENTY_API_KEY`), the email of the CRM member who gets the tasks, and the ids of the forms, segments, stages and campaigns it should follow (Server steps, step 6).
-- **For the address check, and for the CRM sync's bookings:** the Claude assistant set up in this workspace ([assistant.md](assistant.md)).
+- **For the address check, and for the CRM sync's bookings:** the AI assistant set up in this workspace ([assistant.md](assistant.md)).
 
 </details>
 
@@ -85,13 +85,13 @@ In the workspace folder on the server:
    - `scripts/set-email-check.sh <workspace> <access-keys.csv> <ssh-host> <region>`, or
    - `pbpaste | scripts/set-email-check.sh <workspace> - <ssh-host> <region>`.
 
-   Then run `docker compose up -d mcp` in the workspace folder. This needs the Claude assistant.
+   Then run `docker compose up -d mcp` in the workspace folder. This needs the AI assistant.
 6. **Optional, CRM sync.** How it behaves is under "How it works".
    1. Check that `crm`, `marketing` and `flows` are in `COMPOSE_PROFILES`, `PROVISION_TWENTY_API_KEY` is set (`scripts/set-key.sh --check PROVISION_TWENTY_API_KEY`), and `scripts/setup-provisioning.sh` has run.
    2. Set the `CRM_SYNC_*` values in `.env`. Empty means not used, or the default. The ids come from Email marketing's lists of forms, segments, stages and campaigns.
       - **Needed:** `CRM_SYNC_ASSIGNEE`, the CRM member who gets the tasks, and at least one of `CRM_SYNC_FORMS`, `CRM_SYNC_SEGMENTS`, `CRM_SYNC_MIN_STAGE` or `CRM_SYNC_EMAILED_CATEGORIES`. Without one of those, only contacts tagged `crm` by hand reach the CRM.
       - **Usually set:** `CRM_SYNC_STOP_CATEGORIES` or `CRM_SYNC_STOP_CAMPAIGNS` (series that stop when someone responds), `CRM_SYNC_TASK_STAGE` and `CRM_SYNC_WON_STAGE`.
-      - **Optional:** the rest in `.env.example`, such as `CRM_SYNC_DEAL_BOOKINGS` (needs the Claude assistant), `CRM_SYNC_TYPES` and `CRM_SYNC_CLICK_CALLS`.
+      - **Optional:** the rest in `.env.example`, such as `CRM_SYNC_DEAL_BOOKINGS` (needs the AI assistant), `CRM_SYNC_TYPES` and `CRM_SYNC_CLICK_CALLS`.
    3. **With `CRM_SYNC_DEAL_BOOKINGS`:** in the CRM, Settings → Data model → Opportunities → Stage, add an option named Lost (value `LOST`). The CRM has no such stage of its own. Or set `CRM_SYNC_LOST_CRM_STAGE` to the stage the company uses for lost deals.
    4. **Optional, reading replies and signatures:** with the Anthropic key in the clipboard, `pbpaste | ssh <server> 'cd <workspace folder> && scripts/set-key.sh CRM_SYNC_ANTHROPIC_API_KEY'`.
    5. Run `scripts/setup-crm-sync.sh`. It adds:

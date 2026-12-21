@@ -61,7 +61,7 @@ export function makeSocial({ call, host, mcpHost, dir, key, timezone = 'UTC', no
   async function clientId() {
     const data = load();
     if (data.client && data.client.redirect === redirect) return data.client.id;
-    const r = await call('POST', '/oauth/register', { json: { client_name: 'Claude assistant', redirect_uris: [redirect] } });
+    const r = await call('POST', '/oauth/register', { json: { client_name: 'AI assistant', redirect_uris: [redirect] } });
     if (!r.body || !r.body.client_id) throw new Error('Social: client registration gave no client_id');
     data.client = { id: r.body.client_id, redirect };
     save(data);
@@ -173,16 +173,16 @@ export function makeSocial({ call, host, mcpHost, dir, key, timezone = 'UTC', no
     async finish({ state, code, email }) {
       const p = pending.get(String(state || ''));
       pending.delete(String(state || ''));
-      if (!p || p.until <= now()) throw fail('This sign-in link has expired. Ask Claude for a new one.');
+      if (!p || p.until <= now()) throw fail('This sign-in link has expired. Ask the assistant for a new one.');
       if (!email || String(email).toLowerCase() !== p.email) {
-        throw fail('This link was made for someone else. Sign in to Claude and the hub as the same person, then ask Claude for a new link.');
+        throw fail('This link was made for someone else. Sign in to the AI app and the hub as the same person, then ask the assistant for a new link.');
       }
-      if (!code) throw fail('TryPost sent no sign-in code. Ask Claude for a new link.');
+      if (!code) throw fail('TryPost sent no sign-in code. Ask the assistant for a new link.');
       const r = await call('POST', '/oauth/token', {
         form: { grant_type: 'authorization_code', client_id: await clientId(), redirect_uri: redirect, code, code_verifier: p.verifier },
         ok: [400, 401],
       });
-      if (r.status !== 200 || !r.body || !r.body.access_token) throw fail('TryPost refused the sign-in. Ask Claude for a new link.');
+      if (r.status !== 200 || !r.body || !r.body.access_token) throw fail('TryPost refused the sign-in. Ask the assistant for a new link.');
       keep(p.sub, p.email, r.body);
       return p.email;
     },

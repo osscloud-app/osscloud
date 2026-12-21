@@ -259,7 +259,7 @@ export default [
   },
   {
     name: 'crm_add_note', app: 'crm', write: true, title: 'Add a note in the CRM',
-    description: 'Add a note to a person, company or opportunity. The note says it was added through Claude, and for whom.',
+    description: 'Add a note to a person, company or opportunity. The note says which AI app added it, and for whom.',
     input: {
       properties: { ...targetInput, title: str('Note title', 150), body: str('Note text (Markdown)', 20000) },
       required: ['target_type', 'target_id', 'title', 'body'],

@@ -1,13 +1,16 @@
-// Workspace MCP server: lets Claude (a custom connector in
-// Claude's apps) read and change data across this workspace's apps, as the
-// person who signed in. One per workspace, at https://<MCP_HOST>/mcp.
+// Workspace MCP server: lets an AI app (a custom connector in Claude,
+// ChatGPT, Copilot Studio or VS Code) read and change data across this
+// workspace's apps, as the person who signed in. One per workspace.
 // One process, no npm dependencies, on the stock Node image.
 //
-//   POST /mcp                                 MCP (Streamable HTTP, JSON answers)
-//   GET  /.well-known/oauth-protected-resource where to sign in (RFC 9728)
-//   GET  /.well-known/oauth-authorization-server  Authentik's metadata, only
-//                                             when MCP_AS_SHIM=1 (if a client
-//                                             can't find it at Authentik)
+//   POST /mcp, /chatgpt, /copilot, /vscode    MCP (Streamable HTTP, JSON
+//                                             answers), one address per AI app
+//   GET  /.well-known/oauth-protected-resource[/<app path>]
+//                                             where to sign in (RFC 9728)
+//   GET  /.well-known/oauth-authorization-server[/<app path>]
+//                                             Authentik's metadata, only when
+//                                             MCP_AS_SHIM=1 (if a client can't
+//                                             find it at Authentik)
 //   GET  /social/callback                     end of a person's TryPost sign-in
 //                                             (behind Authentik at Caddy)
 //   POST /hooks/crm-task                      a CRM task from an email campaign
@@ -18,10 +21,11 @@
 //                                             launcher's host, with its key)
 //   GET  /healthz
 //
-// Sign-in: Authentik's "mcp" OAuth provider (stack-sso.yaml). Only people in
-// app-assistant (or workspace admins) can connect; each sees only the tools
-// of the apps People gives them (tools/index.mjs). Every call is written to
-// the audit log, /data/audit-YYYY-MM.jsonl.
+// Sign-in: one Authentik OAuth provider per AI app (stack-sso.yaml); a token
+// is accepted only at its own app's address. Only people in app-assistant
+// (or workspace admins) can connect; each sees only the tools of the apps
+// People gives them (tools/index.mjs). Every call is written to the audit
+// log, /data/audit-YYYY-MM.jsonl.
 
 import http from 'node:http';
 import fs from 'node:fs';
@@ -37,17 +41,33 @@ const env = process.env;
 const PORT = Number(env.PORT || 8080);
 const MCP_HOST = env.MCP_HOST;
 const AUTH_HOST = env.AUTH_HOST;
-const RESOURCE = `https://${MCP_HOST}/mcp`;
-const ISSUER = `https://${AUTH_HOST}/application/o/${env.MCP_CLIENT_ID || 'mcp'}/`;
 const SHIM = env.MCP_AS_SHIM === '1';
 const AUDIT_DIR = env.AUDIT_DIR || '/data';
-// Browsers send Origin; Claude's servers don't. Allow only listed origins
+// Browsers send Origin; the AI apps' servers don't. Allow only listed origins
 // (e.g. the MCP Inspector while testing), against DNS-rebinding pages.
 const ORIGINS = new Set(String(env.MCP_ALLOWED_ORIGINS || '').split(/[\s,]+/).filter(Boolean));
 const PER_MINUTE = Number(env.MCP_CALLS_PER_MINUTE || 60);
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
-const auth = makeAuth({ issuer: ISSUER, clientId: env.MCP_CLIENT_ID || 'mcp', authentik: env.AUTHENTIK_URL || 'http://authentik-server:9000', authHost: AUTH_HOST });
+// Each AI app: its MCP address, its Authentik client ID (the provider's
+// slug) and the name shown in the "via <name> for <person>" mark.
+const AI_APPS = [
+  { path: 'mcp', clientId: env.MCP_CLIENT_ID || 'mcp', via: 'Claude' },
+  { path: 'chatgpt', clientId: 'mcp-chatgpt', via: 'ChatGPT' },
+  { path: 'copilot', clientId: 'mcp-copilot', via: 'Copilot' },
+  { path: 'vscode', clientId: 'mcp-vscode', via: 'VS Code' },
+].map((a) => {
+  const issuer = `https://${AUTH_HOST}/application/o/${a.clientId}/`;
+  return {
+    ...a,
+    resource: `https://${MCP_HOST}/${a.path}`,
+    metadata: `https://${MCP_HOST}/.well-known/oauth-protected-resource${a.path === 'mcp' ? '' : '/' + a.path}`,
+    issuer,
+    shimIssuer: a.path === 'mcp' ? `https://${MCP_HOST}` : `https://${MCP_HOST}/${a.path}`,
+    auth: makeAuth({ issuer, clientId: a.clientId, authentik: env.AUTHENTIK_URL || 'http://authentik-server:9000', authHost: AUTH_HOST }),
+  };
+});
+const byPath = new Map(AI_APPS.map((a) => [a.path, a]));
 const apps = makeApps(env);
 log(`apps set up: ${Object.keys(apps).join(', ') || 'none'}; ${TOOLS.length} tools in all${apps.marketing && apps.marketing.emailCheck ? '; email check on' : ''}`);
 
@@ -62,7 +82,7 @@ const INFO = {
     'Look things up before changing them, and confirm with the person before any change: every tool that changes data takes their yes, word for word, as user_reply.',
     'Invoices, quotes, signing requests and marketing emails are made as drafts: give the person the link to check, then send or publish them in the app.',
     'Use lookup_contact first when asked about a customer.',
-    'Tables: tables_list, then tables_describe before adding or changing records or fields, so names and select choices match. A field whose description starts with "AI:" is an AI column that Claude fills on its own.',
+    'Tables: tables_list, then tables_describe before adding or changing records or fields, so names and select choices match. A field whose description starts with "AI:" is an AI column that Tables fills on its own.',
     'Social posts: social_draft saves drafts only. Show the exact text, channel and time before any approval, schedule or edit, and approve, schedule or change only what the person names in their reply.',
     'Before writing social posts, call social_brand and write in the company\'s brand voice. AI pictures cost money: make one only after the person agrees to the cost.',
     'Deal rooms: give the preview link after drafting or changing one, and publish only after the person says it is ready.',
@@ -111,13 +131,13 @@ function audit(entry) {
   });
 }
 
-const challenge = (error) => ({
-  'WWW-Authenticate': `Bearer resource_metadata="https://${MCP_HOST}/.well-known/oauth-protected-resource"${error ? `, error="${error}"` : ''}`,
+const challenge = (app, error) => ({
+  'WWW-Authenticate': `Bearer resource_metadata="${app.metadata}"${error ? `, error="${error}"` : ''}`,
 });
 
-const resourceMetadata = () => ({
-  resource: RESOURCE,
-  authorization_servers: [SHIM ? `https://${MCP_HOST}` : ISSUER],
+const resourceMetadata = (app) => ({
+  resource: app.resource,
+  authorization_servers: [SHIM ? app.shimIssuer : app.issuer],
   bearer_methods_supported: ['header'],
   scopes_supported: ['openid', 'email', 'profile', 'offline_access'],
   resource_name: INFO.title,
@@ -125,24 +145,24 @@ const resourceMetadata = () => ({
 
 // --- MCP ------------------------------------------------------------------------
 
-async function mcp(req, res) {
+async function mcp(req, res, app) {
   if (req.headers.origin && !ORIGINS.has(req.headers.origin)) return send(res, 403, { error: 'origin not allowed' });
   if (req.method !== 'POST') return send(res, 405, { error: 'POST only (no server-sent event stream)' }, { Allow: 'POST' });
 
   let user;
   try {
-    user = await auth.check(req.headers.authorization);
+    user = { ...(await app.auth.check(req.headers.authorization)), via: app.via };
   } catch (e) {
     if (e instanceof AuthError) {
       if (!allowed('ip:' + (req.headers['x-forwarded-for'] || req.socket.remoteAddress))) return send(res, 429, { error: 'too many requests' });
-      return send(res, 401, { error: 'sign in first', detail: e.message }, challenge(req.headers.authorization ? 'invalid_token' : ''));
+      return send(res, 401, { error: 'sign in first', detail: e.message }, challenge(app, req.headers.authorization ? 'invalid_token' : ''));
     }
     log('sign-in check failed:', e.message);
     return send(res, 503, { error: 'sign-in service unavailable, try again' });
   }
   const can = access(user.groups);
   if (!can.connect) {
-    return send(res, 403, { error: 'Claude isn\'t switched on for you in this workspace. Ask your workspace admin to give you "Claude assistant" in People.' });
+    return send(res, 403, { error: 'The AI assistant isn\'t switched on for you in this workspace. Ask your workspace admin to give you "AI assistant" in People.' });
   }
   if (!allowed('user:' + user.sub)) return send(res, 429, { error: 'too many requests; wait a minute' }, { 'Retry-After': '60' });
 
@@ -163,10 +183,10 @@ async function mcp(req, res) {
       const logged = extra.user_reply === undefined ? args : { ...args, user_reply: extra.user_reply };
       try {
         const out = await tool.run(args, { user, can, apps });
-        audit({ user: user.email, tool: tool.name, write: !!tool.write, args: logged, ok: true, ms: Date.now() - started });
+        audit({ user: user.email, via: app.via, tool: tool.name, write: !!tool.write, args: logged, ok: true, ms: Date.now() - started });
         return out;
       } catch (e) {
-        audit({ user: user.email, tool: tool.name, write: !!tool.write, args: logged, ok: false, error: e.message, ms: Date.now() - started });
+        audit({ user: user.email, via: app.via, tool: tool.name, write: !!tool.write, args: logged, ok: false, error: e.message, ms: Date.now() - started });
         if (!e.userMessage) log(`${tool.name} failed for ${user.email}:`, e.message);
         if (e instanceof HttpError && !e.userMessage) {
           e.userMessage = e.status === 404 ? 'Not found in the app.'
@@ -180,7 +200,7 @@ async function mcp(req, res) {
   };
   const answer = await handle(msg, ctx);
   if (!answer) { res.writeHead(202); return res.end(); }
-  if (msg.method === 'initialize') log(`connected: ${user.email} (${tools.length} tools)`);
+  if (msg.method === 'initialize') log(`connected: ${user.email} from ${app.via} (${tools.length} tools)`);
   return send(res, 200, answer);
 }
 
@@ -266,7 +286,7 @@ function page(res, status, title, message) {
 
 async function socialCallback(req, res, url) {
   if (!apps.social) return send(res, 404, 'not found');
-  if (url.searchParams.get('error')) return page(res, 400, 'Not connected', 'Social wasn\'t authorized. Ask Claude for a new link if you want to connect it.');
+  if (url.searchParams.get('error')) return page(res, 400, 'Not connected', 'Social wasn\'t authorized. Ask the assistant for a new link if you want to connect it.');
   try {
     const email = await apps.social.finish({
       state: url.searchParams.get('state'),
@@ -275,10 +295,10 @@ async function socialCallback(req, res, url) {
     });
     log(`social connected: ${email}`);
     audit({ user: email, tool: 'social_callback', write: true, ok: true });
-    return page(res, 200, 'Social is connected', 'You can close this tab and go back to Claude.');
+    return page(res, 200, 'Social is connected', 'You can close this tab and go back to your AI chat.');
   } catch (e) {
     if (!e.userMessage) log('social sign-in failed:', e.message);
-    return page(res, 400, 'Not connected', e.userMessage || 'Something went wrong. Ask Claude for a new link.');
+    return page(res, 400, 'Not connected', e.userMessage || 'Something went wrong. Ask the assistant for a new link.');
   }
 }
 
@@ -288,16 +308,20 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname === '/healthz') return send(res, 200, 'ok');
-    if (url.pathname === '/.well-known/oauth-protected-resource' || url.pathname === '/.well-known/oauth-protected-resource/mcp') {
-      return send(res, 200, resourceMetadata(), { 'Access-Control-Allow-Origin': '*' });
+    const prm = /^\/\.well-known\/oauth-protected-resource(?:\/([a-z]+))?\/?$/.exec(url.pathname);
+    if (prm && byPath.has(prm[1] || 'mcp')) {
+      return send(res, 200, resourceMetadata(byPath.get(prm[1] || 'mcp')), { 'Access-Control-Allow-Origin': '*' });
     }
-    if (SHIM && url.pathname.startsWith('/.well-known/oauth-authorization-server')) {
+    const asm = /^\/\.well-known\/oauth-authorization-server(?:\/([a-z]+))?\/?$/.exec(url.pathname);
+    if (SHIM && asm && byPath.has(asm[1] || 'mcp')) {
       // Authentik's own document, with its endpoints (sign-in still happens
       // at Authentik); only the issuer is this host, as RFC 8414 requires.
-      const d = await auth.discovery();
-      return send(res, 200, { ...d, issuer: `https://${MCP_HOST}`, code_challenge_methods_supported: ['S256'] }, { 'Access-Control-Allow-Origin': '*' });
+      const app = byPath.get(asm[1] || 'mcp');
+      const d = await app.auth.discovery();
+      return send(res, 200, { ...d, issuer: app.shimIssuer, code_challenge_methods_supported: ['S256'] }, { 'Access-Control-Allow-Origin': '*' });
     }
-    if (url.pathname === '/mcp' || url.pathname === '/mcp/') return await mcp(req, res);
+    const route = /^\/([a-z]+)\/?$/.exec(url.pathname);
+    if (route && byPath.has(route[1])) return await mcp(req, res, byPath.get(route[1]));
     if (url.pathname === '/social/callback' && req.method === 'GET') return await socialCallback(req, res, url);
     if (url.pathname === '/hooks/crm-task' && req.method === 'POST') return await crmTaskHook(req, res);
     if (url.pathname === '/launcher/sales-setup') return await salesSetupPage(req, res);
@@ -312,4 +336,4 @@ if (!MCP_HOST || !AUTH_HOST) {
   console.error('MCP_HOST and AUTH_HOST must be set');
   process.exit(1);
 }
-server.listen(PORT, () => log(`listening on :${PORT} for ${RESOURCE}`));
+server.listen(PORT, () => log(`listening on :${PORT} for ${AI_APPS.map((a) => a.resource).join(', ')}`));

@@ -209,7 +209,7 @@ export function check(topic, values) {
   return out;
 }
 
-// A field type's shape, for forms and for Claude.
+// A field type's shape, for forms and for the assistant.
 export function describe(t) {
   const d = { kind: t.kind };
   if (t.values) d.values = t.values;
@@ -327,7 +327,7 @@ export function makeSalesSetup({ dir, oldDir = '', now = () => new Date(), ttlMs
     history,
 
     // A change to show the person; nothing is saved yet.
-    propose({ topic, values, by, via = 'claude', note, undoOf }) {
+    propose({ topic, values, by, via = 'assistant', note, undoOf }) {
       sweep();
       const clean = check(topic, values);
       const rec = read();
@@ -367,7 +367,7 @@ export function makeSalesSetup({ dir, oldDir = '', now = () => new Date(), ttlMs
 
     // A change that puts back what one saved version changed, as a proposal,
     // refused when those fields have changed again since.
-    undo({ version, by, via = 'claude' }) {
+    undo({ version, by, via = 'assistant' }) {
       const entry = history(10_000).find((h) => h.version === version);
       if (!entry) throw new SetupError(`There's no saved change ${version}.`);
       const rec = read();

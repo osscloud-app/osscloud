@@ -93,7 +93,7 @@ In People, give Tables to the people who need it, workspace admins included (Adm
 - **Sign-in:** Teable's own password and sign-up pages are off. Everyone signs in through Authentik.
 - **AI columns** (with `TABLES_ANTHROPIC_API_KEY`): Claude fills a field's empty cells, up to 25 every 5 minutes, when its description starts with `AI:` (see "Using AI columns"). n8n's **Tables · AI columns** workflow shows each run.
 - **New records in Chat** (with Chat on): a table whose description has a `Chat: ~channel` line posts each new record to that channel within 2 minutes (see "New records in Chat"). n8n's **Tables · new records to Chat** workflow shows each run.
-- **The assistant** (Claude assistant in People): reads tables and adds and changes records within the person's own role ([ASSISTANT.md](../ASSISTANT.md)).
+- **The assistant** (AI assistant in People): reads tables and adds and changes records within the person's own role ([ASSISTANT.md](../ASSISTANT.md)).
 
 </details>
 
@@ -126,7 +126,7 @@ An AI column is a field Claude fills in for you, row by row, from the row's othe
 - Say how long or in what form: "one sentence", "three bullet points", "a date in the next month".
 - To change the instruction, edit the description, then clear the cells you want redone.
 
-With the Claude assistant, you can also ask in chat: "add an AI column to Tasks that summarises Notes in one sentence."
+With the AI assistant, you can also ask in chat: "add an AI column to Tasks that summarises Notes in one sentence."
 
 </details>
 

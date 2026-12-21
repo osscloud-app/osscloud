@@ -768,7 +768,8 @@ async function coachStep(wsId, ws, b, email) {
   console.log('scorecard ready', b.id, r.model, r.usage);
 }
 
-// 6) A task to call back, for the seller, on the contact when there is one.
+// 6) A task to call back, for the seller, on the contact when there is one;
+//    an open one for the same caller and seller gets this call added instead.
 const memberIds = new Map(); // `${ws}|${email}` -> workspace member id
 async function callbackStep(wsId, ws, email, b) {
   b.taskTries = (b.taskTries || 0) + 1;
@@ -787,8 +788,26 @@ async function callbackStep(wsId, ws, email, b) {
       b.ended.recorded ? `[Listen to it](${meetingLink(ws, b.id)}) (sign in to the workspace first).` : '',
       b.call.customer ? `Phone: [${prettyNumber(b.call.customer)}](tel:${b.call.customer})` : '',
     ].filter(Boolean).join('\n');
-    const rec = { title: `Call back ${who}`, status: 'TODO', bodyV2: { markdown: md }, dueAt: new Date().toISOString() };
+    const title = `Call back ${who}`;
     const mid = memberIds.get(mk);
+    // An open call-back task for the same caller and seller takes this call too.
+    if (!b.taskPending) {
+      const f = [`title[eq]:"${title.replace(/["\\]/g, '')}"`, 'status[neq]:"DONE"', mid ? `assigneeId[eq]:"${mid}"` : 'assigneeId[is]:NULL'].join(',');
+      const open = await crm(ws, 'GET', `/rest/tasks?limit=1&depth=0&filter=${encodeURIComponent(`and(${f})`)}`);
+      if (!open.ok) throw new Error(`CRM tasks ${open.status}`);
+      const same = records(open.data)[0];
+      if (same) {
+        const had = same.bodyV2?.markdown || '';
+        if (!had.includes(md)) {
+          const up = await crm(ws, 'PATCH', `/rest/tasks/${same.id}`, { bodyV2: { markdown: [had, md].filter(Boolean).join('\n\n') }, dueAt: new Date().toISOString() });
+          if (!up.ok) throw new Error(`task update ${up.status}`);
+        }
+        b.taskId = same.id;
+        console.log('call-back task updated', wsId, b.id);
+        return;
+      }
+    }
+    const rec = { title, status: 'TODO', bodyV2: { markdown: md }, dueAt: new Date().toISOString() };
     if (mid) rec.assigneeId = mid;
     const t = b.taskPending ? { id: b.taskPending } : created((await crm(ws, 'POST', '/rest/tasks', rec)).data);
     if (!t) throw new Error('task not created');

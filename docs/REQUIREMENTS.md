@@ -19,10 +19,10 @@ so the numbers never change.
 - **Backups** are encrypted on the server before upload.
 - **The notetaker** sends only transcript text, to Claude (Anthropic's API), for summaries.
 - **Mail** goes through the company's own SMTP provider (`SMTP_*`, for example Amazon SES): every email the apps send, with its recipients and content.
-- **Email check** (optional, `SES_VALIDATE_*`): the Claude assistant's marketing tools send each new address to Amazon SES to check it.
+- **Email check** (optional, `SES_VALIDATE_*`): the AI assistant's marketing tools send each new address to Amazon SES to check it.
 - **AI features** (optional, each only with its own key): the help desk's reply drafts and summaries (`HELPDESK_ANTHROPIC_API_KEY`), the email-to-CRM sync's reading of signatures and replies (`CRM_SYNC_ANTHROPIC_API_KEY`) and Social's post writing (`SOCIAL_ANTHROPIC_API_KEY`) send that text to Claude (Anthropic's API).
 - **AI pictures** for Social posts (optional, `SOCIAL_OPENAI_API_KEY`) send the picture's description to OpenAI's image API.
-- **The Claude assistant** (`assistant` profile): Claude's servers call the workspace and see what each tool returns.
+- **The AI assistant** (`assistant` profile): the AI apps' servers (Claude, ChatGPT, Copilot Studio) call the workspace and see what each tool returns.
 - **Launcher photos** (optional, `UNSPLASH_ACCESS_KEY`): the server sends only photo search terms to Unsplash.
 - **Push notifications** for Chat reach phones and browsers through the
   browser makers' push services (Google, Apple, Mozilla, Microsoft). They

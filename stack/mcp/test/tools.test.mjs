@@ -90,6 +90,15 @@ test('crm_add_note: a note with the "via Claude" mark, linked to the person', as
   assert.deepEqual(last(req, 'POST /rest/noteTargets').body, { noteId: 'n1', targetPersonId: 'p1' });
 });
 
+test('crm_add_note: the mark names the AI app the person signed in from', async () => {
+  const { req, run } = setup({
+    'POST /rest/notes': () => ({ data: { createNote: { id: 'n1' } } }),
+    'POST /rest/noteTargets': () => ({ data: { createNoteTarget: { id: 't1' } } }),
+  });
+  await run('crm_add_note', { target_type: 'person', target_id: 'p1', title: 'Call', body: 'Wants a quote.' }, { user: user(ALL, { via: 'ChatGPT' }) });
+  assert.match(last(req, 'POST /rest/notes').body.bodyV2.markdown, /_via ChatGPT for Jane Doe \(jane@acme\.example\)_/);
+});
+
 const MEMBERS = () => ({ data: { workspaceMembers: [
   { id: 'm1', userEmail: 'Jane@acme.example', name: { firstName: 'Jane', lastName: 'Doe' } },
   { id: 'm2', userEmail: 'sam@acme.example', name: { firstName: 'Sam', lastName: 'Lee' } },
@@ -876,7 +885,7 @@ test('marketing_add_campaign_task adds a CRM task webhook after an email, after 
 
 test('marketing_add_campaign_task needs the CRM: its key here and the person\'s access', async () => {
   const noHook = setup({}, ALL, { ...ENV, MCP_N8N_SECRET: '' });
-  await assert.rejects(noHook.run('marketing_add_campaign_task', { campaign_id: 1, title: 'x' }), /CRM set up for Claude/);
+  await assert.rejects(noHook.run('marketing_add_campaign_task', { campaign_id: 1, title: 'x' }), /CRM set up for the AI assistant/);
   const noCrm = setup({}, ALL.filter((g) => g !== 'app-crm'));
   await assert.rejects(noCrm.run('marketing_add_campaign_task', { campaign_id: 1, title: 'x' }), /You need the CRM/);
 });

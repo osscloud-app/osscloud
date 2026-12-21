@@ -101,7 +101,7 @@ Ask before anything that sends a message to other people, publishes or deletes. 
 - **Sign in to the apps with the GitLab button**, not email and password. It is the workspace's own sign-in, so leavers lose access when they're deactivated in People.
 - **Phone notifications go through a push proxy.** Mattermost's test service has no SLA. Pushes carry sender and channel names but no message text. Decide whether that's acceptable before turning it on, and tell staff.
 - **Phones get pushes even while Chat is open on a computer.** Mattermost skips only the channel being looked at. People who find that noisy change it in the app's notification settings.
-- **One agent in Team Edition.** Name it for what it does (for example "Claude") and keep it in DMs. For Claude across all the apps, use the [Claude assistant](assistant.md) instead.
+- **One agent in Team Edition.** Name it for what it does (for example "Claude") and keep it in DMs. For AI across all the apps, use the [AI assistant](assistant.md) instead.
 - **Open the calls port before the first call.** Without it, calls connect but carry no sound or video.
 
 </details>

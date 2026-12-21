@@ -75,7 +75,7 @@ jobs:
       - name: Provisioning adapter tests
         # A glob, not the folder: Node 24 doesn't take a directory here.
         run: node --test 'stack/n8n/provisioning/test/*.test.js'
-      - name: Claude assistant (MCP server) tests
+      - name: AI assistant (MCP server) tests
         run: node --test 'stack/mcp/test/*.test.mjs'
       - name: Deal rooms tests
         run: node --test 'stack/rooms/test/*.test.mjs'

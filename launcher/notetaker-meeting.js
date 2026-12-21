@@ -433,12 +433,12 @@ async function setHidden(body) {
 $('hideOpen').onclick = async () => {
   const what = data.kind === 'call' ? 'call' : 'meeting';
   if (data.hidden) {
-    if (!(await ask(`Show this ${what} to the team again? Colleagues with access can open it, find it in searches and ask Claude about it.${data.noteRemoved ? ' Its note is filed on the CRM record again.' : ''}`, { ok: 'Show to team' }))) return;
+    if (!(await ask(`Show this ${what} to the team again? Colleagues with access can open it, find it in searches and ask the AI assistant about it.${data.noteRemoved ? ' Its note is filed on the CRM record again.' : ''}`, { ok: 'Show to team' }))) return;
     try { await setHidden({ hidden: false }); } catch (x) { notice(x.message, 'bad'); }
     return;
   }
   $('hideTitle').textContent = `Hide this ${what} from the team?`;
-  $('hideText').textContent = `Only you${data.kind === 'call' ? ' and Phone admins' : ' and workspace admins'} will see it. It leaves the team's lists, their searches, the customer's history before a call, and what colleagues can ask Claude about. Share links you turned on keep working.`;
+  $('hideText').textContent = `Only you${data.kind === 'call' ? ' and Phone admins' : ' and workspace admins'} will see it. It leaves the team's lists, their searches, the customer's history before a call, and what colleagues can ask the AI assistant about. Share links you turned on keep working.`;
   $('hideNoteRow').hidden = !data.hasNote;
   $('hideNote').checked = true;
   $('hideErr').hidden = true;

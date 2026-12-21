@@ -121,7 +121,7 @@ export default [
   },
   {
     name: 'helpdesk_add_private_note', app: 'helpdesk', write: true, title: 'Add a private note to a ticket',
-    description: 'Add a note only agents see (the customer gets nothing). It says it came through Claude, and for whom.',
+    description: 'Add a note only agents see (the customer gets nothing). It says which AI app added it, and for whom.',
     input: { properties: { ticket, note: str('The note', 10000) }, required: ['ticket', 'note'] },
     async run({ ticket: ref, note }, ctx) {
       const uuid = await resolve(ctx, ref);

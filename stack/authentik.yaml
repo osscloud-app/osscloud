@@ -47,6 +47,9 @@ x-authentik: &authentik
     STACK_TABLES_OIDC_SECRET: ${TABLES_OIDC_SECRET:-}
     STACK_MCP_HOST: ${MCP_HOST:-mcp.${DOMAIN}}
     STACK_MCP_OIDC_SECRET: ${MCP_OIDC_SECRET:-}
+    STACK_MCP_CHATGPT_OIDC_SECRET: ${MCP_CHATGPT_OIDC_SECRET:-}
+    STACK_MCP_COPILOT_OIDC_SECRET: ${MCP_COPILOT_OIDC_SECRET:-}
+    STACK_MCP_VSCODE_OIDC_SECRET: ${MCP_VSCODE_OIDC_SECRET:-}
     # Provisioning (stack-provisioning.yaml): API tokens for n8n and the
     # launcher's People page, and the secret on Authentik's calls to n8n.
     STACK_PROVISION_AK_TOKEN: ${PROVISION_AK_TOKEN:-}

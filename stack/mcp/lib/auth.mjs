@@ -1,5 +1,5 @@
 // Sign-in for the workspace MCP server. Authentik is the
-// OAuth server: Claude gets an access token from the "mcp" provider and
+// OAuth server: each AI app gets an access token from its own provider and
 // sends it with every call. Checked here:
 //   1. the JWT's signature (RS256, Authentik's JWKS), issuer, audience and
 //      expiry, locally;

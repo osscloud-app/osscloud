@@ -1,7 +1,7 @@
 // Status page (Kener 4), its v4 API with an API key (KENER_API_KEY, made in
 // Kener: Manage -> API keys). Anyone with the status page can read; only its
 // admins may open or update an incident, which shows on the PUBLIC status
-// page. The text carries no "via Claude" mark (the audit log has it).
+// page. The text carries no "via <AI app>" mark (the audit log has it).
 
 import { fail, str, limit } from './util.mjs';
 

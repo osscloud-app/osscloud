@@ -20,6 +20,7 @@ for (const d of [app, data, join(calls, 'acme')]) mkdirSync(d, { recursive: true
 const PERSON = '11111111-2222-4333-8444-555555555555';
 const COMPANY = '66666666-7777-4888-9999-000000000000';
 const seen = [];
+const tasks = [];
 const GUIDE = { sections: [
   { kind: 'new', name: 'First calls', goal: 'Book a meeting.', again: ['We spoke last week.'], steps: [{ label: 'Opening', say: ['Hi, it\'s Pat.'], tip: '' }, { label: 'Discovery', say: ['How do you do it today?'], tips: ['Then listen.'] }, { label: 'Close', say: ['Tuesday or Wednesday?'], tip: '' }], branchesTitle: '', branches: [], questions: ['How do you do it today?', 'Who decides?'], objections: [{ label: 'Send info', answer: 'Sure, and let\'s book 30 minutes.' }], close: { title: 'Book it', say: ['Tuesday or Wednesday?'] } },
   { kind: 'customer', name: 'Customers', goal: '', steps: [{ label: 'Check in', say: ['How is it going?'], tip: '' }], branchesTitle: '', branches: [], questions: [], objections: [], close: { title: '', say: [] } },
@@ -57,7 +58,20 @@ const fake = createServer(async (req, res) => {
     }
     if (req.method === 'GET' && what === 'workspaceMembers') return json({ data: { workspaceMembers: [{ id: 'member-1', userEmail: 'pat@example.com' }] } });
     if (req.method === 'POST' && what === 'notes') return json({ data: { createNote: { id: 'note-1' } } });
-    if (req.method === 'POST' && what === 'tasks') return json({ data: { createTask: { id: 'task-1' } } });
+    if (req.method === 'POST' && what === 'tasks') {
+      const t = { id: `task-${tasks.length + 1}`, status: 'TODO', ...JSON.parse(body) };
+      tasks.push(t);
+      return json({ data: { createTask: t } });
+    }
+    if (req.method === 'GET' && what === 'tasks') {
+      const f = url.searchParams.get('filter') || '';
+      return json({ data: { tasks: tasks.filter((t) => t.status !== 'DONE' && f.includes(`title[eq]:"${t.title}"`) && f.includes(`assigneeId[eq]:"${t.assigneeId}"`)) } });
+    }
+    if (req.method === 'PATCH' && what.startsWith('tasks/')) {
+      const t = tasks.find((x) => x.id === what.slice(6));
+      Object.assign(t, JSON.parse(body));
+      return json({ data: { updateTask: t } });
+    }
     if (req.method === 'POST' && (what === 'noteTargets' || what === 'taskTargets')) return json({ data: { x: { id: 'target-1' } } });
     if (req.method === 'DELETE' && what.startsWith('notes/')) return json({ data: { deleteNote: { id: what.slice(6) } } });
   }
@@ -174,7 +188,7 @@ test('a voicemail gets a call-back task for the seller', async () => {
   assert.equal(b.call.status, 'Voicemail');
   assert.equal(b.contact, null, 'no CRM person with that number');
   assert.equal(b.taskId, 'task-1');
-  const task = JSON.parse(seen.find((x) => x.path.endsWith('/rest/tasks')).body);
+  const task = JSON.parse(seen.find((x) => x.method === 'POST' && x.path.endsWith('/rest/tasks')).body);
   assert.equal(task.title, 'Call back +1 (202) 555-0123');
   assert.equal(task.assigneeId, 'member-1');
   const m = JSON.parse(readFileSync(join(data, 'meetings', `${id}.json`), 'utf8'));
@@ -331,4 +345,15 @@ test('the playbook: admins change it, sellers read it', async () => {
   const g = await (await gwFetch('/gw/phone/playbook')).json();
   assert.equal(g.playbook, 'Ask three questions.');
   assert.equal(g.canEdit, false);
+});
+
+test('another voicemail from the same caller is added to the open call-back task', async () => {
+  const id = 'call_acme_20261130203500_17960000009';
+  leaveCall(id, { '-vm': 'VOICEMAIL' }, { direction: 'in', customer: '+12025550123', status: 'NOANSWER', talkS: 0, voicemail: true, startedAt: 1796000400, endedAt: 1796000430 });
+  const b = await until(() => state().bots['acme|pat@example.com']?.find((x) => x.id === id && x.done));
+  assert.equal(b.taskId, 'task-1');
+  assert.equal(seen.filter((x) => x.method === 'POST' && x.path.endsWith('/rest/tasks')).length, 1, 'no second task');
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].bodyV2.markdown.match(/left a voicemail/g).length, 2);
+  assert.ok(tasks[0].bodyV2.markdown.includes(id));
 });

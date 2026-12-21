@@ -56,7 +56,7 @@ export default [
       },
       required: ['template_id', 'recipients'],
     },
-    // No "via Claude" mark in the title or message; the audit log has it.
+    // No "via <AI app>" mark in the title or message; the audit log has it.
     async run({ template_id, title, recipients }, ctx) {
       for (const r of recipients) if (!isEmail(r.email)) throw fail(`${r.email} doesn't look like an email address.`);
       const { body: t } = await ctx.apps.sign.call('GET', `/api/v1/templates/${template_id}`);

@@ -173,18 +173,17 @@ entries:
     id: app-links-admin
     identifiers: { name: app-links-admin }
     attrs: { name: app-links-admin, attributes: { provision: { app: links, label: Links, role: admin } } }
-  # Claude assistant: no adapter, there are no accounts to
-  # make. Members may connect Claude to this workspace (stack/mcp/); what
-  # Claude can do there still follows their other app groups. The admin
-  # group grants nothing more.
+  # AI assistant: no adapter, there are no accounts to make. Members may
+  # connect an AI app to this workspace (stack/mcp/); what it can do there
+  # still follows their other app groups. The admin group grants nothing more.
   - model: authentik_core.group
     id: app-assistant
     identifiers: { name: app-assistant }
-    attrs: { name: app-assistant, attributes: { provision: { app: assistant, label: Claude assistant, role: member } } }
+    attrs: { name: app-assistant, attributes: { provision: { app: assistant, label: AI assistant, role: member } } }
   - model: authentik_core.group
     id: app-assistant-admin
     identifiers: { name: app-assistant-admin }
-    attrs: { name: app-assistant-admin, attributes: { provision: { app: assistant, label: Claude assistant, role: admin } } }
+    attrs: { name: app-assistant-admin, attributes: { provision: { app: assistant, label: AI assistant, role: admin } } }
   # --- who may sign in to the SSO apps -------------------------------------
   # With any binding on an application, Authentik lets in only users who
   # match one (any). Members, admins of that app, and the workspace's admins.
@@ -242,13 +241,37 @@ entries:
   - model: authentik_policies.policybinding
     identifiers: { target: !Find [authentik_core.application, [slug, tables]], group: !KeyOf app-tables-admin }
     attrs: { order: 3 }
-  # Claude assistant: the MCP server's OAuth client (stack-sso.yaml binds
+  # AI assistant: the MCP server's OAuth clients (stack-sso.yaml binds
   # admins and authentik Admins already).
   - model: authentik_policies.policybinding
     identifiers: { target: !Find [authentik_core.application, [slug, mcp]], group: !KeyOf app-assistant }
     attrs: { order: 2 }
   - model: authentik_policies.policybinding
     identifiers: { target: !Find [authentik_core.application, [slug, mcp]], group: !KeyOf app-assistant-admin }
+    attrs: { order: 3 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mcp-chatgpt]], group: !KeyOf app-assistant }
+    conditions: [!Env STACK_MCP_CHATGPT_OIDC_SECRET]
+    attrs: { order: 2 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mcp-chatgpt]], group: !KeyOf app-assistant-admin }
+    conditions: [!Env STACK_MCP_CHATGPT_OIDC_SECRET]
+    attrs: { order: 3 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mcp-copilot]], group: !KeyOf app-assistant }
+    conditions: [!Env STACK_MCP_COPILOT_OIDC_SECRET]
+    attrs: { order: 2 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mcp-copilot]], group: !KeyOf app-assistant-admin }
+    conditions: [!Env STACK_MCP_COPILOT_OIDC_SECRET]
+    attrs: { order: 3 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mcp-vscode]], group: !KeyOf app-assistant }
+    conditions: [!Env STACK_MCP_VSCODE_OIDC_SECRET]
+    attrs: { order: 2 }
+  - model: authentik_policies.policybinding
+    identifiers: { target: !Find [authentik_core.application, [slug, mcp-vscode]], group: !KeyOf app-assistant-admin }
+    conditions: [!Env STACK_MCP_VSCODE_OIDC_SECRET]
     attrs: { order: 3 }
   # Chat and Projects: the GitLab facade's providers (stack-sso.yaml).
   - model: authentik_policies.policybinding

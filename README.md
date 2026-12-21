@@ -27,7 +27,7 @@ Each app belongs to a **profile**. `COMPOSE_PROFILES` in a workspace's `.env` de
 | `tables` | Teable (off by default) | Airtable, shared spreadsheets | `tables.` (in the hub) | [setup](docs/apps/tables.md) |
 | `rooms` | Deal rooms, a small website per deal (off by default) | Dock, Trumpet, GetAccept | `rooms.` (in the hub) | [setup](docs/apps/rooms.md) |
 | `links` | Shlink short links and QR images (off by default) | Bitly | `links.` (in the hub), short links on `LINKS_SHORT_HOST` | [setup](docs/apps/links.md) |
-| `assistant` | Claude assistant (off by default) | per-app AI add-ons, Zapier AI | `mcp.` (Claude's servers call it) | [setup](docs/apps/assistant.md) |
+| `assistant` | AI assistant (off by default) | per-app AI add-ons, Zapier AI | `mcp.` (the AI apps' servers call it) | [setup](docs/apps/assistant.md) |
 | `notetaker` | Notetaker (Attendee): records Zoom, Google Meet and Teams calls, runs apart from the workspaces (off by default) | Fathom | `NOTETAKER_HOST` | [setup](docs/apps/notetaker.md) |
 
 ## Get started
@@ -50,7 +50,7 @@ stack/*.yaml            one file per app, plus infra.yaml (Caddy, Postgres, MySQ
 stack/initdb/           one DB + user per app, created on first start
 stack/authentik/        blueprints: groups, forward-auth, per-app SSO, provisioning, password recovery
 stack/n8n/              provisioning: workflows + the code they run
-stack/mcp/              the Claude assistant's MCP server and its tools
+stack/mcp/              the AI assistant's MCP server and its tools
 caddy/Caddyfile         TLS, forward-auth, public-path rules, CVE mitigations
 edge/                   the front door: the Caddy that holds ports 80 and 443, and workspaces.list
 hub/                    the hub: one page with every workspace a person belongs to (static files)

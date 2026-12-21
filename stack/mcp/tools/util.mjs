@@ -7,10 +7,13 @@ export function fail(message) {
   return e;
 }
 
+// The AI app the person signed in from, such as "Claude" or "ChatGPT".
+export const via = (ctx) => ctx.user.via || 'the assistant';
+
 // Who a change was made for, added to every note, comment and draft the
 // assistant writes (apps see the service account as the author). In
 // parentheses, not <...>: Invoice Ninja strips anything like an HTML tag.
-export const stamp = (ctx) => `via Claude for ${ctx.user.name} (${ctx.user.email})`;
+export const stamp = (ctx) => `via ${via(ctx)} for ${ctx.user.name} (${ctx.user.email})`;
 
 export const clip = (s, n = 1500) => {
   const t = String(s ?? '').replace(/\s+\n/g, '\n').trim();

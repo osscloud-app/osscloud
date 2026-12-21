@@ -13,7 +13,7 @@
 // branded cards and AI pictures (social_make_image) that social_draft
 // uploads to TryPost as the person, in the size that suits each channel.
 
-import { fail, clip, str, int } from './util.mjs';
+import { fail, clip, str, int, via } from './util.mjs';
 import { IMAGES } from '../lib/rpc.mjs';
 import { HttpError } from '../lib/apps.mjs';
 import {
@@ -283,7 +283,7 @@ export default [
       for (const f of findings) {
         const item = snap.find((i) => i.n === f.n);
         if (!item) { out.push({ n: f.n, saved: false, why: 'no such number in that list' }); continue; }
-        await call(ctx, 'create-post-note-tool', { post_id: item.id, body: clip(`Review (${f.verdict}): ${f.note}\nby ${ctx.user.name} with Claude`, 1900) });
+        await call(ctx, 'create-post-note-tool', { post_id: item.id, body: clip(`Review (${f.verdict}): ${f.note}\nby ${ctx.user.name} with ${via(ctx)}`, 1900) });
         out.push({ n: f.n, saved: true });
       }
       return { notes: out };
@@ -341,7 +341,7 @@ export default [
           continue;
         }
         item.used = true;
-        await note(ctx, item.id, `${yes ? 'Approved' : 'Rejected'} in the Claude chat by ${ctx.user.name}: ${quote(user_reply)}${!yes && reason ? `\nReason: ${reason}` : ''}`);
+        await note(ctx, item.id, `${yes ? 'Approved' : 'Rejected'} in the ${via(ctx)} chat by ${ctx.user.name}: ${quote(user_reply)}${!yes && reason ? `\nReason: ${reason}` : ''}`);
         const after = await fresh(ctx, item.id).catch(() => null);
         results.push({ n, done: true, action: yes ? 'approved' : 'rejected', status: after ? after.status : undefined, publishes: after ? after.scheduled_at : undefined });
       }
@@ -410,7 +410,7 @@ export default [
       }
       item.used = true;
       const after = await fresh(ctx, item.id);
-      await note(ctx, item.id, `Text changed in the Claude chat by ${ctx.user.name}: ${quote(user_reply)}`);
+      await note(ctx, item.id, `Text changed in the ${via(ctx)} chat by ${ctx.user.name}: ${quote(user_reply)}`);
       const label = await editedLabel(ctx, false);
       return {
         changed: true,
@@ -658,7 +658,7 @@ export default [
       if (made.length !== planned.length) throw new Error(`Social: create-posts-tool made ${made.length} of ${planned.length} drafts`);
       const out = [];
       for (const [i, p] of made.entries()) {
-        await note(ctx, p.id, `Drafted in the Claude chat by ${ctx.user.name}.`);
+        await note(ctx, p.id, `Drafted in the ${via(ctx)} chat by ${ctx.user.name}.`);
         const pre = await call(ctx, 'preview-post-tool', { post_id: p.id }).catch(() => null);
         out.push({
           n: i + 1,
@@ -729,7 +729,7 @@ export default [
           continue;
         }
         item.used = true;
-        await note(ctx, item.id, `Scheduled in the Claude chat by ${ctx.user.name}: ${quote(user_reply)}`);
+        await note(ctx, item.id, `Scheduled in the ${via(ctx)} chat by ${ctx.user.name}: ${quote(user_reply)}`);
         const after = await fresh(ctx, item.id).catch(() => null);
         const waiting = after && after.status === 'pending_approval';
         results.push({
@@ -782,7 +782,7 @@ export default [
       required: ['title'],
     },
     async run({ title, notes, stage }, ctx) {
-      const args = { title: String(title).trim(), body: `${notes ? String(notes).trim() + '\n\n' : ''}Added by ${ctx.user.name} with Claude.` };
+      const args = { title: String(title).trim(), body: `${notes ? String(notes).trim() + '\n\n' : ''}Added by ${ctx.user.name} with ${via(ctx)}.` };
       if (!args.title) throw fail('Give the idea a title.');
       let stageName = 'no stage';
       if (stage) {

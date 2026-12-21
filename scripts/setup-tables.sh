@@ -257,7 +257,7 @@ if (!input.token || (await api("GET", "/api/space/" + space.id, null, input.toke
   const expires = new Date(); expires.setFullYear(expires.getFullYear() + 10);
   const r = await api("POST", "/api/access-token", {
     name: "Workspace automations",
-    description: "People provisioning (n8n) and the Claude assistant",
+    description: "People provisioning (n8n) and the AI assistant",
     scopes: input.scopes,
     hasFullAccess: true,
     expiredTime: expires.toISOString().slice(0, 10),
