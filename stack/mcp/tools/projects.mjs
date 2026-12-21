@@ -23,10 +23,12 @@ async function states(ctx, pid) {
   return results((await ctx.apps.pm.call('GET', `${base(ctx)}/projects/${pid}/states/`)).body);
 }
 
-// A project's members ({ id, name, email }) and labels ({ id, name }).
+// A project's members ({ id, name, email }), without Plane's bot users, and labels ({ id, name }).
 async function members(ctx, pid) {
   const list = results((await ctx.apps.pm.call('GET', `${base(ctx)}/projects/${pid}/members/`)).body);
-  return list.map((m) => m.member && typeof m.member === 'object' ? m.member : m).map((u) => ({
+  return list.map((m) => m.member && typeof m.member === 'object' ? m.member : m)
+    .filter((u) => !u.is_bot && !/^bot_user_/i.test(String(u.email || '')))
+    .map((u) => ({
     id: u.id, email: String(u.email || '').toLowerCase(),
     name: [u.first_name, u.last_name].filter(Boolean).join(' ') || u.display_name || u.email || u.id,
   }));
@@ -208,7 +210,9 @@ export default [
       }
       if (!Object.keys(json).length) throw fail('Say what to change: title, description, priority, due, assignees or labels.');
       const { body: x } = await ctx.apps.pm.call('PATCH', `${base(ctx)}/projects/${a.project_id}/issues/${a.issue_id}/`, { json });
-      const out = { updated: true, ...issue(x, ctx, a.project_id) };
+      const st = await states(ctx, a.project_id).catch(() => []);
+      const s = st.find((y) => y.id === x.state);
+      const out = { updated: true, ...issue(x, ctx, a.project_id), ...(s ? { state: s.name } : {}) };
       if (a.assignees) out.assignees = nameList(x.assignees, who);
       if (a.labels) out.labels = nameList(x.labels, tags);
       return out;

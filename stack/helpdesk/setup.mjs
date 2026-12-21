@@ -215,11 +215,18 @@ if ((cfg.appEmbedOrigins || []).length) {
 }
 
 // --- 8. "We got your message": a reply with the ticket number to every new
-// conversation (email and chat). Only made once; edit or switch it off in
-// Admin -> Automations.
+// conversation (email and chat), except from no-reply senders. Made once;
+// edit or switch it off in Admin -> Automations. A re-run adds the no-reply
+// condition to a rule made before it existed.
 const RULE = 'Acknowledge new tickets';
+const NO_REPLY = {
+  field: 'contact_email', field_type: 'conversation', operator: 'not contains',
+  value: 'noreply,no-reply,donotreply,do-not-reply,mailer-daemon,postmaster@',
+  case_sensitive_match: false,
+};
 const rules = (await api('GET', '/api/v1/automations/rules?type=new_conversation')).data || [];
-if (!rules.some((r) => r.name === RULE)) {
+const ack = rules.find((r) => r.name === RULE);
+if (!ack) {
   await api('POST', '/api/v1/automations/rules', {
     name: RULE,
     description: 'Replies to every new conversation with its ticket number (scripts/setup-helpdesk.sh)',
@@ -229,7 +236,7 @@ if (!rules.some((r) => r.name === RULE)) {
     rules: [{
       type: 'new_conversation', event: [], execution_mode: 'all', group_operator: 'OR',
       groups: [
-        { logical_op: 'AND', rules: [{ field: 'content', field_type: 'conversation', operator: 'set', value: '', case_sensitive_match: false }] },
+        { logical_op: 'AND', rules: [{ field: 'content', field_type: 'conversation', operator: 'set', value: '', case_sensitive_match: false }, NO_REPLY] },
         { logical_op: 'AND', rules: [] },
       ],
       actions: [{
@@ -239,7 +246,14 @@ if (!rules.some((r) => r.name === RULE)) {
     }],
   });
   say(`automation "${RULE}": made`);
-} else say(`automation "${RULE}": already there`);
+} else {
+  const first = ack.rules?.[0]?.groups?.[0];
+  if (first && first.logical_op === 'AND' && !first.rules.some((r) => r.field === 'contact_email')) {
+    first.rules.push(NO_REPLY);
+    await api('PUT', `/api/v1/automations/rules/${ack.id}`, ack);
+    say(`automation "${RULE}": now skips no-reply senders`);
+  } else say(`automation "${RULE}": already there`);
+}
 
 // --- 9. AI (Claude) for reply drafting and summaries, when a key is set.
 if (cfg.anthropicKey) {

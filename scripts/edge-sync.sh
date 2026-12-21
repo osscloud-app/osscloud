@@ -14,7 +14,8 @@
 #                                extra hosts) so the workspace's apps reach
 #                                them over HTTPS
 # and, when HUB_HOST is set in edge/.env, edge/caddy/sites/_hub.caddy: the
-# hub (hub/), the one app that shows all of a person's workspaces. The hub
+# hub (hub/), the one app that shows all of a person's workspaces, those
+# listed here and those in HUB_OTHER_WORKSPACES (on other servers). The hub
 # also serves the platform's Web Push public key (/vapid.json); the key pair
 # is generated into edge/.env the first time (scripts/vapid-keys.sh).
 # Then it starts or updates the front door. Start each workspace's stack
@@ -105,11 +106,17 @@ EOF
 done < "$LIST"
 [ "$n" -gt 0 ] || { echo "No workspaces listed in $LIST." >&2; exit 1; }
 
-# The hub: static files from hub/, plus /check/<id>: 204 for a listed
-# workspace, 404 otherwise.
+# The hub: static files from hub/, plus /check/<id>: 204 for a workspace
+# listed here or in HUB_OTHER_WORKSPACES, 404 otherwise.
 hub=$(grep -E '^HUB_HOST=' edge/.env | cut -d= -f2- | tr -d '[:space:]"' || true)
 if [ -n "$hub" ]; then
   [[ "$hub" =~ $host_re ]] || { echo "Bad HUB_HOST in edge/.env: $hub" >&2; exit 1; }
+  # Workspaces on other servers, comma-separated ids.
+  others=$({ grep -E '^HUB_OTHER_WORKSPACES=' edge/.env || true; } | tail -1 | cut -d= -f2- | tr -d '"' | tr ',' ' ')
+  for id in $others; do
+    [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] || { echo "Bad id in HUB_OTHER_WORKSPACES: $id" >&2; exit 1; }
+    case "$ids " in *" /check/$id "*) ;; *) ids+=" /check/$id" ;; esac
+  done
   # Notifications: one Web Push key pair for the platform.
   scripts/vapid-keys.sh
   vapid=$(grep -E '^PUSH_VAPID_PUBLIC=' edge/.env | tail -1 | cut -d= -f2- | tr -d '[:space:]"')
@@ -140,7 +147,7 @@ $(tls_one "$hub")
 	file_server
 }
 HUB
-  echo "hub: $hub"
+  echo "hub: $hub${others:+ (also: $others)}"
 fi
 
 if [ -n "$nt_host" ]; then

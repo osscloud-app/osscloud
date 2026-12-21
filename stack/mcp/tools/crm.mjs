@@ -74,12 +74,17 @@ export async function members(ctx) {
 const memberName = (m) => (m ? m.name || m.email : 'nobody');
 
 // The member `who` names (email or name); with no `who`, the signed-in person
-// if they are a member. null for "nobody".
+// if they are a member. "me" is the signed-in person; null for "nobody".
 export async function assigneeFor(ctx, who) {
   const w = String(who || '').trim().toLowerCase();
   if (/^(nobody|no one|none|unassigned)$/.test(w)) return null;
   const all = await members(ctx);
-  if (!w) return all.find((m) => m.email === String(ctx.user.email || '').toLowerCase()) || null;
+  const self = all.find((m) => m.email === String(ctx.user.email || '').toLowerCase()) || null;
+  if (!w) return self;
+  if (/^(me|mine|myself)$/.test(w)) {
+    if (!self) throw fail('You aren\'t a CRM member, so nothing can be given to you. Name a member instead.');
+    return self;
+  }
   let hit = all.filter((m) => m.email === w || m.name.toLowerCase() === w);
   if (!hit.length) hit = all.filter((m) => m.name.toLowerCase().split(/\s+/).includes(w) || m.email.split('@')[0] === w);
   if (hit.length === 1) return hit[0];
@@ -149,7 +154,7 @@ async function taskRows(ctx, tasks) {
   for (const x of targets) {
     const type = x.targetPersonId ? 'person' : x.targetCompanyId ? 'company' : x.targetOpportunityId ? 'opportunity' : null;
     if (!type || on.has(x.taskId)) continue;
-    const rec = x[type];
+    const rec = x[type] || x['target' + type[0].toUpperCase() + type.slice(1)];
     const id = x[TARGET[type]];
     const name = !rec ? undefined : type === 'person' ? person(rec, ctx).name : rec.name;
     on.set(x.taskId, { type, id, name: name || undefined, url: link(ctx, type, id) });
@@ -391,7 +396,7 @@ export default [
         task_id: str('Task id', 64),
         status: { type: 'string', enum: Object.keys(TASK_STATUS), description: 'todo, in_progress or done' },
         due: str('New due date, YYYY-MM-DD, or "none" to clear it', 10),
-        assignee: str('Who has it now: a CRM member\'s email or name, or "nobody"', 200),
+        assignee: str('Who has it now: "me", a CRM member\'s email or name, or "nobody"', 200),
         title: str('New title', 150),
       },
       required: ['task_id'],

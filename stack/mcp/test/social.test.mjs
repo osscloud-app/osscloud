@@ -94,6 +94,7 @@ function fakeTryPost({ approver = true, sse = false } = {}) {
     'list-free-slots-tool': (a) => ok({ slots: a.account_id === 'sx' ? s.slots : [] }),
     'get-analytics-report-tool': () => ok({
       range: { start: '2027-05-25', end: '2027-05-31' },
+      bounds: { min: '2027-05-25', max: '2027-05-31' },
       previous_range: { start: '2027-05-18', end: '2027-05-24' },
       summary: { posts: { value: 3, previous: 2, change: 50 }, reactions: { value: 12, previous: 8, change: 50 } },
       followers: { accounts: [{ name: 'Acme on X', series: [1, 2, 3] }] },
@@ -691,8 +692,12 @@ test('results: the period\'s summary, top posts and channels, without pictures; 
   assert.equal(r.channels[0].avatar_url, undefined);
   await run('social_results', { period: '7d', channel: 'x' });
   assert.deepEqual(s.calls.at(-1).args, { range: '7d', channels: ['sx'] });
-  await run('social_results', { from: '2027-05-01', to: '2027-05-31' });
+  assert.equal(r.range_note, undefined);
+  const custom = await run('social_results', { from: '2027-05-01', to: '2027-05-31' });
   assert.deepEqual(s.calls.at(-1).args, { range: 'custom', start: '2027-05-01', end: '2027-05-31' });
+  assert.equal(custom.range_note, 'You asked for 2027-05-01 to 2027-05-31; TryPost showed 2027-05-25 to 2027-05-31 because it has results only from 2027-05-25 to 2027-05-31.');
+  const same = await run('social_results', { from: '2027-05-25', to: '2027-05-31' });
+  assert.equal(same.range_note, undefined);
   await assert.rejects(run('social_results', { from: '2027-05-01' }), /both from and to/);
   await assert.rejects(run('social_results', { channel: 'myspace' }), /No channel called/);
 });

@@ -1850,8 +1850,8 @@ test('crm_list_tasks: my open tasks by default, soonest first, with what each is
       { id: 't2', title: 'Send deck', status: 'IN_PROGRESS', dueAt: null, assigneeId: 'm1' },
     ] } }),
     'GET /rest/taskTargets': () => ({ data: { taskTargets: [
-      { taskId: 't1', targetPersonId: 'p1', person: { id: 'p1', name: { firstName: 'Ann', lastName: 'Lee' } } },
-      { taskId: 't2', targetCompanyId: 'c1', company: { id: 'c1', name: 'Globex' } },
+      { taskId: 't1', targetPersonId: 'p1', targetPerson: { id: 'p1', name: { firstName: 'Ann', lastName: 'Lee' } } },
+      { taskId: 't2', targetCompanyId: 'c1', targetCompany: { id: 'c1', name: 'Globex' } },
     ] } }),
   });
   const r = await run('crm_list_tasks', {});
@@ -1881,6 +1881,9 @@ test('crm_update_task: mark done, move the due date, hand it on; nothing to chan
   let r = await run('crm_update_task', { task_id: 't1', status: 'done' });
   assert.deepEqual(last(req, 'PATCH /rest/tasks/t1').body, { status: 'DONE' });
   assert.deepEqual([r.updated, r.status], [true, 'done']);
+  r = await run('crm_update_task', { task_id: 't1', assignee: 'me' });
+  assert.deepEqual(last(req, 'PATCH /rest/tasks/t1').body, { assigneeId: 'm1' });
+  assert.equal(r.assigned_to, 'Jane Doe');
   r = await run('crm_update_task', { task_id: 't1', due: '2026-12-08', assignee: 'sam lee' });
   assert.deepEqual(last(req, 'PATCH /rest/tasks/t1').body, { dueAt: '2026-12-08T17:00:00.000Z', assigneeId: 'm2' });
   assert.equal(r.assigned_to, 'Sam Lee');
@@ -2009,18 +2012,20 @@ test('marketing_set_do_not_contact: on by email, already on, off only for one ad
 test('projects_update_issue: fields, assignees by name or email, labels by name', async () => {
   const p = '/api/v1/workspaces/acme/projects/p1';
   const { req, run } = setup({
-    [`GET ${p}/members/`]: () => [{ id: 'u1', first_name: 'Jane', last_name: 'Doe', email: 'jane@acme.example' }, { id: 'u2', first_name: 'Sam', last_name: 'Lee', email: 'sam@acme.example' }],
+    [`GET ${p}/members/`]: () => [{ id: 'u1', first_name: 'Jane', last_name: 'Doe', email: 'jane@acme.example' }, { id: 'u2', first_name: 'Sam', last_name: 'Lee', email: 'sam@acme.example' }, { id: 'u9', first_name: 'Plane', email: 'bot_user_1@pm.acme.test', is_bot: true }],
+    [`GET ${p}/states/`]: () => ({ results: [{ id: 's1', name: 'Todo' }, { id: 's2', name: 'In Progress' }] }),
     [`GET ${p}/labels/`]: () => ({ results: [{ id: 'l1', name: 'Bug' }, { id: 'l2', name: 'Customer' }] }),
-    [`PATCH ${p}/issues/i1/`]: ({ body }) => ({ id: 'i1', name: body.name || 'Fix login', priority: body.priority || 'none', assignees: body.assignees || [], labels: body.labels || [], target_date: body.target_date }),
+    [`PATCH ${p}/issues/i1/`]: ({ body }) => ({ id: 'i1', name: body.name || 'Fix login', priority: body.priority || 'none', state: 's2', assignees: body.assignees || [], labels: body.labels || [], target_date: body.target_date }),
   });
   let r = await run('projects_update_issue', { project_id: 'p1', issue_id: 'i1', priority: 'high', due: '2026-12-10', assignees: ['sam@acme.example', 'Jane'], labels: ['bug'] });
   assert.deepEqual(last(req, `PATCH ${p}/issues/i1/`).body, { priority: 'high', target_date: '2026-12-10', assignees: ['u2', 'u1'], labels: ['l1'] });
-  assert.deepEqual([r.assignees, r.labels, r.due], [['Sam Lee', 'Jane Doe'], ['Bug'], '2026-12-10']);
+  assert.deepEqual([r.assignees, r.labels, r.due, r.state], [['Sam Lee', 'Jane Doe'], ['Bug'], '2026-12-10', 'In Progress']);
   r = await run('projects_update_issue', { project_id: 'p1', issue_id: 'i1', title: 'Fix sign-in', description: 'New steps', due: 'none', assignees: [] });
   const b = last(req, `PATCH ${p}/issues/i1/`).body;
   assert.deepEqual([b.name, b.target_date, b.assignees], ['Fix sign-in', null, []]);
   assert.match(b.description_html, /New steps.*via Claude for Jane Doe/);
-  await assert.rejects(run('projects_update_issue', { project_id: 'p1', issue_id: 'i1', assignees: ['Pat'] }), /Nobody in this project fits "Pat"/);
+  await assert.rejects(run('projects_update_issue', { project_id: 'p1', issue_id: 'i1', assignees: ['Pat'] }), /Nobody in this project fits "Pat"\. Its members: Jane Doe \(jane@acme\.example\), Sam Lee \(sam@acme\.example\)\.$/);
+  await assert.rejects(run('projects_update_issue', { project_id: 'p1', issue_id: 'i1', assignees: ['Plane'] }), /Nobody in this project fits "Plane"/);
   await assert.rejects(run('projects_update_issue', { project_id: 'p1', issue_id: 'i1', labels: ['Urgent'] }), /no label "Urgent"\. Its labels: Bug, Customer/);
   await assert.rejects(run('projects_update_issue', { project_id: 'p1', issue_id: 'i1' }), /Say what to change/);
 });
@@ -2052,6 +2057,7 @@ test('notetaker: meetings as the person (key, groups), search moments, one meeti
       summary: { overview: 'Demo for Globex.', purpose: { text: 'Show the product', t: 0 }, takeaways: [{ label: 'Price', text: 'They want annual', t: 95 }], topics: [{ title: 'Pricing', t: 95, points: [{ text: 'Annual plan', t: 100 }] }], actionItems: [{ task: 'Send quote', owner: 'Jane', t: 3700 }] },
       lines: [{ t: 0, s: 'Jane', text: 'Welcome.' }, { t: 95, s: 'Ann', text: 'What about pricing?' }],
     }],
+    'GET /gw/bots/call_acme_20261201213617_17961609764': () => [200, { id: 'call_acme_20261201213617_17961609764', title: 'Pricing call', platformName: 'Phone', hasRecording: true, stage: 'ready', durationS: 120, summary: { overview: 'Asked about pricing.' }, lines: [{ t: 3, s: 'Ann', text: 'What does it cost?' }] }],
     'POST /gw/bots': (c) => (c.body.meetingUrl.includes('zoom') ? [201, { id: 'bot_New12345678', status: 'Joining' }] : [400, { error: 'That doesn\'t look like a Zoom or Google Meet meeting link.' }]),
   });
   const { run, tools } = setup({}, [...ALL, 'app-notetaker'], ENV, gw);
@@ -2077,7 +2083,9 @@ test('notetaker: meetings as the person (key, groups), search moments, one meeti
   assert.equal(m.transcript, undefined);
   const full = await run('notetaker_get_meeting', { meeting_id: bot, transcript: true });
   assert.equal(full.transcript, '[0:00] Jane: Welcome.\n[1:35] Ann: What about pricing?');
-  await assert.rejects(run('notetaker_get_meeting', { meeting_id: '../etc' }), /isn't a meeting id/);
+  await assert.rejects(run('notetaker_get_meeting', { meeting_id: '../etc' }), /isn't a meeting id \(they look like bot_… or call_…\)/);
+  const phone = await run('notetaker_get_meeting', { meeting_id: 'call_acme_20261201213617_17961609764', transcript: true });
+  assert.deepEqual([phone.title, phone.platform, phone.summary.overview, phone.transcript], ['Pricing call', 'Phone', 'Asked about pricing.', '[0:03] Ann: What does it cost?']);
   await assert.rejects(run('notetaker_get_meeting', { meeting_id: 'bot_Missing12345' }), /Not found/);
 
   const sent = await run('notetaker_send', { meeting_url: 'https://acme.zoom.us/j/123', crm_type: 'company', crm_id: '11111111-1111-4111-8111-111111111111', crm_name: 'Globex' });

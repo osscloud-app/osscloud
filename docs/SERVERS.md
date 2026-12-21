@@ -12,6 +12,7 @@ The commands use `<old server>` and `<new server>` for the servers' SSH names ov
    ssh <old server> 'cat /opt/oss/edge/.env' | ssh <new server> 'umask 077 && cat > /opt/oss/edge/.env'
    ```
    Then, on the new server, set `HUB_HOST=` (empty) in `/opt/oss/edge/.env` unless this server hosts the hub, and `EDGE_HOST` if its name isn't `server.<base>`.
+   Each workspace on a server without the hub is added to the hub on the hub's server: append its id to `HUB_OTHER_WORKSPACES` in `/opt/oss/edge/.env` (comma-separated, like `globex,initech`), then run `scripts/edge-sync.sh` there. Until then, adding it in the hub says there's no workspace at that address.
 3. **Cloudflare tokens:** add the new server's IPv4 and IPv6 to the DNS token (Cloudflare profile → API Tokens), and to the bucket's key if it's limited by address (a Cloudflare R2 token is).
 4. **Backups**, into the same repository as the other servers:
    1. Copy the backup settings from an existing server:

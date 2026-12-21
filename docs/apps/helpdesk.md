@@ -117,7 +117,7 @@ As a Help desk admin:
 <summary><b>How it works</b></summary>
 
 - **Customers:** they email the company's support address or use the chat widget on its website. The widget asks for their name and email first, so it doubles as the contact form. Either way it becomes a ticket.
-- **Replies and the ticket number:** each new ticket gets an automatic reply with its number. Agents' replies go out by email (from the support mailbox) or in the chat.
+- **Replies and the ticket number:** each new ticket gets an automatic reply with its number, except when the sender's address looks like a no-reply address (`noreply`, `no-reply`, `donotreply`, `do-not-reply`, `mailer-daemon`, `postmaster@`). Agents' replies go out by email (from the support mailbox) or in the chat.
 - **When a chat customer leaves:** they get the replies by email, and they can answer by email into the same ticket.
 - **Help center:** customers who open `https://support.<company domain>` get the help center.
 - **Help articles per page:** each chat inbox can show different help articles on different pages of the site or app (Admin → Inboxes → the chat inbox → Content → Help center). See [HELPDESK-PAGE-HELP.md](../HELPDESK-PAGE-HELP.md).

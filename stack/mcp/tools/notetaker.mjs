@@ -61,16 +61,16 @@ export default [
   },
   {
     name: 'notetaker_get_meeting', app: 'notetaker', title: 'Open a recorded meeting',
-    description: 'One recorded meeting: its summary (overview, purpose, takeaways, topics and action items, each with the time it was said) and, with transcript true, the transcript with speakers and times. Meeting ids come from notetaker_list_meetings.',
+    description: 'One recorded meeting or phone call: its summary (overview, purpose, takeaways, topics and action items, each with the time it was said) and, with transcript true, the transcript with speakers and times. Ids come from notetaker_list_meetings (bot_… for meetings, call_… for phone calls).',
     input: {
       properties: {
-        meeting_id: str('Meeting id (bot_…)', 48),
+        meeting_id: str('Meeting id (bot_…) or call id (call_…)', 80),
         transcript: { type: 'boolean', description: 'Include the transcript (default: summary only)' },
       },
       required: ['meeting_id'],
     },
     async run({ meeting_id, transcript }, ctx) {
-      if (!BOT_ID.test(meeting_id)) throw fail('That isn\'t a meeting id (they look like bot_…).');
+      if (!BOT_ID.test(meeting_id) && !CALL_ID.test(meeting_id)) throw fail('That isn\'t a meeting id (they look like bot_… or call_…).');
       const m = await call(ctx, 'GET', `/bots/${meeting_id}`);
       const sm = m.summary || null;
       const at = (t) => (t == null ? undefined : clock(t));

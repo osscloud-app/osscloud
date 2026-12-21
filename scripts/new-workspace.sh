@@ -392,6 +392,12 @@ Workspace $ID is up: https://apps.$DOMAIN${HUB:+  (in the hub: https://$HUB/#$ID
 Next:
   - Platform admin sign-in (akadmin): its password is AUTHENTIK_BOOTSTRAP_PASSWORD in $WS/.env.
 EOF
+if [ -z "$HUB" ]; then
+  cat <<EOF
+  - On the hub's server: add $ID to HUB_OTHER_WORKSPACES in /opt/oss/edge/.env
+    (comma-separated), then run scripts/edge-sync.sh there (docs/SERVERS.md).
+EOF
+fi
 if [ -n "$ADMIN" ]; then
   cat <<EOF
   - Send $ADMIN a one-time sign-in link (valid 24 hours). This prints a path;

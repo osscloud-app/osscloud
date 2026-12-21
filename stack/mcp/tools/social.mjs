@@ -160,6 +160,12 @@ function periodArgs(ctx, { period, from, to }) {
   }
   return { range: period || '30d' };
 }
+// A note when TryPost reports other days than the custom range asked for.
+function rangeNote(args, got, bounds) {
+  if (args.range !== 'custom' || !got || (got.start === args.start && got.end === args.end)) return undefined;
+  const has = bounds && bounds.min && bounds.max ? `it has results only from ${bounds.min} to ${bounds.max}` : 'it has no results yet, so it shows the last 30 days';
+  return `You asked for ${args.start} to ${args.end}; TryPost showed ${got.start} to ${got.end} because ${has}.`;
+}
 // A row of TryPost results without pictures and account badges; { value, previous, change } kept as is.
 function slim(row) {
   if (!row || typeof row !== 'object') return row;
@@ -802,6 +808,7 @@ export default [
       const top = rep.top_posts || {};
       return {
         range: rep.range ? `${rep.range.start} to ${rep.range.end}` : args.range,
+        range_note: rangeNote(args, rep.range, rep.bounds),
         compared_with: rep.previous_range ? `${rep.previous_range.start} to ${rep.previous_range.end}` : undefined,
         summary: slim(rep.summary || {}),
         top_posts: { by_reactions: rowsOf(top.reactions).slice(0, 5).map(slim), by_comments: rowsOf(top.comments).slice(0, 5).map(slim) },
@@ -830,6 +837,7 @@ export default [
       ]);
       return {
         channel: ch.display_name, network: ch.platform,
+        range_note: rangeNote(args, ins.summary && ins.summary.range, ins.summary && ins.summary.bounds),
         filters: slim(ins.filters),
         metrics: ins.available_metrics || undefined,
         summary: slim(ins.summary || {}),
