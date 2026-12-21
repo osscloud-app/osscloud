@@ -26,7 +26,8 @@ pin() {
 }
 held() { [ "$use_env" = 1 ] && grep -qE "^$1=" .env; }
 
-strip() { echo "$1" | sed -E 's/^v//; s/-.*$//'; }
+# Teable's release.<date>.<build> tags compare by build number.
+strip() { echo "$1" | sed -E 's/^release\..*\.([0-9]+)$/\1/; s/^v//; s/-.*$//'; }
 # true if $1 >= $2 (dotted numeric)
 ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]; }
 
@@ -39,7 +40,7 @@ while IFS=$'\t' read -r var min reason; do
   if [ -z "$pinned" ]; then
     printf '%-22s %-14s %-10s %s\n' "$var" "-" "$min" "MISSING$note"; fail=1; continue
   fi
-  if ge "$(strip "$pinned")" "$min"; then status="ok$note"; else status="BELOW MINIMUM$note: $reason"; fail=1; fi
+  if ge "$(strip "$pinned")" "$(strip "$min")"; then status="ok$note"; else status="BELOW MINIMUM$note: $reason"; fail=1; fi
   printf '%-22s %-14s %-10s %s\n' "$var" "$pinned" "$min" "$status"
 done < ops/min-versions.tsv
 

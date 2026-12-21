@@ -86,8 +86,8 @@ UPSTREAMS = [
     # LIBREDESK_IMAGE is built from this version plus the fork's branch.
     {"name": "libredesk", "repo": "abhinavxd/libredesk", "pins": ["LIBREDESK_VERSION"], "advisories": True},
     {"name": "teable", "repo": "teableio/teable", "pins": ["TABLES_VERSION"], "advisories": True, "behind": False},
-    {"name": "shlink", "repo": "shlinkio/shlink", "pins": ["LINKS_VERSION"], "advisories": True},
-    {"name": "shlink-web-client", "repo": "shlinkio/shlink-web-client", "pins": ["LINKS_WEB_VERSION"], "advisories": True},
+    {"name": "shlink", "repo": "getshlink/shlink", "pins": ["LINKS_VERSION"], "advisories": True},
+    {"name": "shlink-web-client", "repo": "getshlink/shlink-web-client", "pins": ["LINKS_WEB_VERSION"], "advisories": True},
     {"name": "silo", "repo": "pgsty/silo", "pins": ["SILO_VERSION"], "behind": False},
     # Notetaker: Attendee is built from a pinned commit, with local patches.
     {"name": "attendee", "repo": "attendee-labs/attendee", "pins": ["ATTENDEE_REF"]},
