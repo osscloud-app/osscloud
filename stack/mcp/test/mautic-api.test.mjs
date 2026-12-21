@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { apiUser } from '../setup/mautic-api.mjs';
 
-// A Mautic that answers the roles and users calls and records each request.
+// A Mautic that answers the roles and users calls and records each request;
+// like Mautic behind the front door, it redirects a request not marked https.
 function fakeMautic(users) {
   const calls = [];
   const server = http.createServer((req, res) => {
@@ -12,6 +13,7 @@ function fakeMautic(users) {
     req.on('end', () => {
       calls.push({ method: req.method, url: req.url, host: req.headers.host, auth: req.headers.authorization, body: body ? JSON.parse(body) : undefined });
       const send = (s, b) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(b)); };
+      if (req.headers['x-forwarded-proto'] !== 'https') { res.writeHead(301, { Location: `https://${req.headers.host}${req.url}` }); return res.end(); }
       if (req.headers.authorization !== 'Basic ' + Buffer.from('admin:adminpw').toString('base64')) return send(401, { errors: [] });
       if (req.url.startsWith('/api/roles')) return send(200, { roles: { 1: { id: 1, name: 'Member', isAdmin: false }, 2: { id: 2, name: 'Administrator', isAdmin: true } } });
       if (req.url.startsWith('/api/users?')) return send(200, { users: Object.fromEntries(users.map((u) => [u.id, u])) });

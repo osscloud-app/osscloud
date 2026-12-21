@@ -10,7 +10,7 @@ function call(base, host, auth, method, path, json) {
     const body = json === undefined ? undefined : Buffer.from(JSON.stringify(json));
     const req = http.request({
       method, hostname: u.hostname, port: u.port || 80, path: u.pathname + u.search,
-      headers: { Host: host, Authorization: auth, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json', 'Content-Length': body.length } : {}) },
+      headers: { Host: host, 'X-Forwarded-Proto': 'https', Authorization: auth, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json', 'Content-Length': body.length } : {}) },
       timeout: 30000,
     }, (res) => {
       let text = '';
