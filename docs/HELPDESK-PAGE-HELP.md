@@ -159,8 +159,8 @@ The changes are commits on top of an upstream Libredesk tag, kept on branch
 - **Upgrading Libredesk**: rebase `oss` onto the new tag. If it conflicts or
   the tests fail, the build stops and nothing deploys until the commits are
   refreshed. Then bump `LIBREDESK_VERSION` and `LIBREDESK_IMAGE` together in
-  `versions.env`, release (its `releases/<tag>.md` lists `setup: helpdesk`,
-  for the ticket-code SQL). The nightly advisories job opens an issue when
+  `versions.env`, and add `releases/next/<topic>.md` with `setup: helpdesk`
+  for the ticket-code SQL. The nightly advisories job opens an issue when
   upstream releases.
 
 ## Image version

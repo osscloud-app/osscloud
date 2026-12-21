@@ -59,7 +59,7 @@ launcher/               the PWA shell: left app rail, apps open inside it (stati
 scripts/                gen-secrets.sh, check-versions.sh, setup-provisioning.sh, make-icons.py, ...
 ops/                    systemd units for backups and the health watch, backup settings template, minimum versions
 fleet/                  servers.example: the list of servers scripts/fleet.sh manages
-releases/               release notes, one file per release tag
+releases/               release notes, one file per release tag; next/ holds the changes not yet released
 versions.env            every image version, fixed by each release
 ```
 

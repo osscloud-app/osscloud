@@ -44,7 +44,7 @@ Then, in Mautic:
 3. Settings → Categories: make sure a campaign category named "Daily limit" exists.
 4. Check that every form asks for first name, last name and email, all required. List the ones that don't and ask before changing them.
 5. Make sure each email's footer has our postal address and an unsubscribe link. List any email missing them and ask before changing it.
-6. If we use Turnstile: Settings → Plugins → Cloudflare Turnstile. Let me paste the site key and secret key myself, then publish the plugin. Don't add the Turnstile field to any form yet: tell me it goes on only after our website sends the token.
+6. If we use Turnstile: Settings → Plugins → Cloudflare Turnstile. Let me paste the site key and secret key myself, then publish the plugin. Don't add the Turnstile field to any form yet: tell me it goes on only after our website sends the token, and that the assistant can add it then.
 
 Ask before anything that sends, publishes or deletes. At the end, tell me what's done and what's left.
 ```
@@ -159,11 +159,12 @@ Two limits keep a warm-up on schedule. Both are off at 0.
 ### Forms on the website, and Turnstile
 
 - Forms, focus items (pop-ups) and dynamic web content work only on the sites in `MKT_EMBED_ORIGINS`.
+- **Give every public form a honeypot.** It's a hidden field that people never see and spam bots fill in; Mautic refuses any submission that fills it. Ask the assistant (for example "add a honeypot to form 4"): it adds a field labelled **Homepage**, alias `homepage`, before the submit button. It needs no keys and works on its own.
 - **Optional: block form spam with Cloudflare Turnstile.**
   1. In Cloudflare, add a Turnstile widget (free) for the website's hostnames and the Mautic host.
-  2. In Mautic, Settings → Plugins → **Cloudflare Turnstile**: enter the site key and secret key, and publish it.
-  3. On the website, render Turnstile inside each form so its token posts as `cf-turnstile-response`.
-  4. Then add the **Turnstile** field to each form. From then on Mautic refuses submissions without a valid token, so do this only after the website sends one.
+  2. In Mautic, Settings → Plugins → **Cloudflare Turnstile**: enter the site key and secret key, and publish it. Until then Mautic refuses a Turnstile field, and so does the assistant.
+  3. For a form on the company's own website, render Turnstile inside the form so its token posts as `cf-turnstile-response`. A form on a Mautic landing page shows the widget itself, so skip this step for those.
+  4. Then ask the assistant to add the Turnstile spam check to each form (for example "add Turnstile and a honeypot to forms 4, 5 and 6"). It adds a **Spam check** field, alias `turnstile`, before the submit button. From then on Mautic refuses submissions without a valid token, so do this only after the website sends one.
 
 </details>
 
@@ -263,7 +264,7 @@ A new email series stops on responses when it's in one of the stop categories: p
 - **Set Reply-To to a mailbox someone reads.** Ideally it's one connected to the CRM or the help desk, so replies reach the CRM sync and stop the series.
 - **Ask for first name, last name and email on every form, all required.** The CRM and the help desk then get real names instead of email addresses.
 - **Use the redirect action on focus-item (pop-up) forms.** A pop-up form has no box for its thank-you message, so Mautic falls back to a browser alert. Redirect to a thank-you landing page instead.
-- **Add the Turnstile field only after the website sends the token.** From then on, forms without a token are refused.
+- **Add the Turnstile field only after the website sends the token.** From then on, forms without a token are refused. A honeypot can go on any public form at once.
 - **Make dynamic web content and point triggers in Mautic's own screens.** Mautic's API strips the HTML from dynamic web content. It also saves point-action settings empty, so a point rule made that way fires on every form, page or asset.
 - **Stages only move up.** Mautic never moves a contact to a lower stage.
 - **Don't stop a series for low-intent forms.** List newsletter sign-ups and downloads in `CRM_SYNC_STOP_IGNORE_FORMS`, so a second download doesn't end a sales series.

@@ -518,6 +518,71 @@ test('marketing_update_form: removes first, sends every kept field in order with
   await assert.rejects(run('marketing_get_form', { form_id: 5 }), /No form with id 5/);
 });
 
+test('marketing_create_form: turnstile and honeypot spam checks, label only, one of each', async () => {
+  const { req, run } = setup({
+    'GET /api/fields/contact': CONTACT_FIELDS,
+    'GET /api/forms': () => ({ forms: {} }),
+    'POST /api/forms/new': ({ body }) => ({ form: { id: 7, ...body, fields: body.fields.map((f, i) => ({ ...f, id: i + 1, order: i + 1 })), actions: [] } }),
+  });
+  const r = await run('marketing_create_form', { category: 'Website forms', name: 'Newsletter',
+    fields: [{ label: 'Email', type: 'email' }, { label: 'Spam check', type: 'turnstile' }, { label: 'Homepage', type: 'honeypot' }],
+  });
+  const sent = last(req, 'POST /api/forms/new').body;
+  assert.deepEqual(sent.fields.map((f) => [f.alias, f.type]), [['email', 'email'], ['turnstile', 'plugin.turnstile'], ['homepage', 'captcha'], ['submit', 'button']]);
+  assert.deepEqual(omit(sent.fields[1], 'alias'), {
+    type: 'plugin.turnstile', label: 'Spam check', isRequired: false, mappedObject: null, mappedField: '', showLabel: false,
+    properties: { explicitConsent: 0, size: 'normal', theme: 'auto' },
+  });
+  assert.deepEqual(omit(sent.fields[2], 'alias'), {
+    type: 'captcha', label: 'Homepage', isRequired: false, mappedObject: null, mappedField: '', showLabel: false,
+    properties: { captcha: '', placeholder: '', errorMessage: '' },
+  });
+  assert.deepEqual(r.fields.map((f) => [f.alias, f.type, f.contact_field]), [['email', 'email', 'email'], ['turnstile', 'turnstile', undefined], ['homepage', 'honeypot', undefined], ['submit', 'submit button', undefined]]);
+
+  await run('marketing_create_form', { category: 'Website forms', name: 'Other', fields: [{ label: 'Leave empty', alias: 'website_url', type: 'honeypot' }] });
+  assert.equal(last(req, 'POST /api/forms/new').body.fields[0].alias, 'website_url');
+  await assert.rejects(run('marketing_create_form', { category: 'Website forms', name: 'B', fields: [{ label: 'Check', type: 'turnstile', required: true }] }), /Check: a turnstile field takes only a label, not required/);
+  await assert.rejects(run('marketing_create_form', { category: 'Website forms', name: 'B', fields: [{ label: 'Trap', type: 'honeypot', contact_field: 'website', placeholder: 'x' }] }), /a honeypot field takes only a label, not contact_field, placeholder/);
+  await assert.rejects(run('marketing_create_form', { category: 'Website forms', name: 'B', fields: [{ label: 'A', type: 'honeypot' }, { label: 'B', alias: 'trap', type: 'honeypot' }] }), /one honeypot field at most/);
+  const n = req.calls.filter((c) => c.key === 'POST /api/forms/new').length;
+  await run('marketing_create_form', { category: 'Website forms', name: 'C', fields: [{ label: 'Trap', type: 'honeypot', contact_field: 'none' }] });
+  assert.equal(req.calls.filter((c) => c.key === 'POST /api/forms/new').length, n + 1);
+});
+
+test('marketing_update_form: adds spam checks before the button; a Turnstile with no plugin keys gets a clear refusal', async () => {
+  let turnstileOn = true;
+  const form = { id: 5, name: 'Quote', isPublished: true, postAction: 'return', actions: [], fields: [
+    { id: 11, alias: 'email', label: 'Email', type: 'email', order: 1, mappedObject: 'contact', mappedField: 'email' },
+    { id: 12, alias: 'math', label: '2 + 2?', type: 'captcha', order: 2, properties: { captcha: '4', placeholder: '', errorMessage: '' } },
+    { id: 13, alias: 'submit', label: 'Submit', type: 'button', order: 3 },
+  ] };
+  const { req, run } = setup({
+    'GET /api/fields/contact': CONTACT_FIELDS,
+    'GET /api/forms/5': () => ({ form }),
+    'PATCH /api/forms/5/edit': ({ body }) => {
+      if (!turnstileOn && body.fields.some((f) => f.type === 'plugin.turnstile')) {
+        return { status: 400, body: { errors: [{ code: 400, message: 'Field type "plugin.turnstile" is not registered.' }] } };
+      }
+      return { form: { ...form, ...body, fields: body.fields.map((f, i) => ({ ...form.fields.find((x) => x.id === f.id), ...f, id: f.id || 20 + i, order: i + 1 })) } };
+    },
+  });
+  const r = await run('marketing_update_form', { form_id: 5, add_fields: [{ label: 'Spam check', type: 'turnstile' }, { label: 'Homepage', type: 'honeypot' }] });
+  const sent = last(req, 'PATCH /api/forms/5/edit').body;
+  assert.deepEqual(sent.fields.map((f) => f.id || [f.alias, f.type]), [11, 12, ['turnstile', 'plugin.turnstile'], ['homepage', 'captcha'], 13]);
+  assert.deepEqual(r.fields.map((f) => f.type), ['email', 'captcha', 'turnstile', 'honeypot', 'submit button']);
+
+  form.fields.splice(2, 0, { id: 14, alias: 'homepage', label: 'Homepage', type: 'captcha', order: 3, properties: { captcha: '' } });
+  await run('marketing_update_form', { form_id: 5, change_fields: [{ alias: 'homepage', label: 'Your homepage' }, { alias: 'math', required: true }] });
+  const changed = last(req, 'PATCH /api/forms/5/edit').body.fields;
+  assert.deepEqual(changed.find((f) => f.id === 14), { id: 14, label: 'Your homepage' });
+  assert.deepEqual(changed.find((f) => f.id === 12), { id: 12, isRequired: true });
+  await assert.rejects(run('marketing_update_form', { form_id: 5, change_fields: [{ alias: 'homepage', help: 'Leave this empty' }] }), /a honeypot field takes only a label, not help/);
+  await assert.rejects(run('marketing_update_form', { form_id: 5, add_fields: [{ label: 'Trap', alias: 'trap', type: 'honeypot' }] }), /one honeypot field at most/);
+
+  turnstileOn = false;
+  await assert.rejects(run('marketing_update_form', { form_id: 5, add_fields: [{ label: 'Spam check', type: 'turnstile' }] }), /Cloudflare Turnstile isn't set up there yet.*site key and secret key/);
+});
+
 test('marketing categories: listed by kind with the "any item" ones, made once per kind and name', async () => {
   const { req, run } = setup({ 'POST /api/categories/new': ({ body }) => ({ category: { id: 20, ...body } }) });
   const forms = await run('marketing_list_categories', { kind: 'form' });

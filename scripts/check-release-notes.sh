@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Checks release notes files (releases/r*.md): a header between --- lines with
-# migrates (yes or no), services, setup and restart, as upgrade-workspace.sh reads it.
-# Usage: scripts/check-release-notes.sh releases/r2026.11.1.md [...]
+# Checks release notes (releases/r*.md) and change notes (releases/next/*.md):
+# a header between --- lines with migrates (yes or no), services, setup and
+# restart, as upgrade-workspace.sh and cut-release.sh read it.
+# Usage: scripts/check-release-notes.sh releases/r2026.11.1.md releases/next/x.md [...]
 set -u
 bad=0
 for f in "$@"; do

@@ -1,13 +1,14 @@
 ---
-# Read by scripts/upgrade-workspace.sh (docs/UPDATES.md). Copy to
-# releases/<tag>.md before tagging; CI checks the header on the pull request
-# (scripts/check-release-notes.sh) and refuses a tag without it.
+# A change's release notes. Copy to releases/next/<topic>.md in the pull
+# request that makes the change. scripts/cut-release.sh combines every file in
+# releases/next/ into releases/<tag>.md when the release is cut; CI checks the
+# header (scripts/check-release-notes.sh).
 #
-# migrates: does any app change its database schema in this release?
+# migrates: does any app change its database schema in this change?
 #   yes / no. With yes, going back needs rollback-workspace.sh --restore-db.
 migrates: yes
-# services: which services to recreate. "all" (docker compose up -d), or a
-#   list like "caddy helpdesk" (up -d --no-deps: nothing else restarts).
+# services: which services to recreate. "all" (docker compose up -d), a list
+#   like "caddy helpdesk" (up -d --no-deps: nothing else restarts), or "none".
 services: all
 # setup: scripts/setup-<name>.sh to re-run after the start, in order, e.g.
 #   "provisioning helpdesk". "none" if no setup changed. setup-provisioning
@@ -20,16 +21,15 @@ restart: none
 #   Delete these lines when there are none.
 # manual: in each workspace's admin, ...
 ---
-# <tag>: <one-line summary>
-
-What changed, for whoever runs the upgrade, and for users if they'll
-notice. Link the pull requests.
-
-- **Apps:** Twenty v2.59.1 → v2.60.0, ...
-- **Stack code:** ...
-- **Security:** advisories this fixes (GHSA ids).
+- **Area:** what changed, for whoever runs the upgrade, and for users if
+  they'll notice. For example: Twenty v2.59.1 → v2.60.0; security
+  advisories it fixes (GHSA ids).
 
 ## Checks after the upgrade
 
-What to look at by hand on the canary beyond the automatic smoke test (a
-sign-in, a page that changed).
+- What to look at by hand on the canary beyond the automatic smoke test (a
+  sign-in, a page that changed).
+
+## What users will notice
+
+- Nothing, or what they'll see.

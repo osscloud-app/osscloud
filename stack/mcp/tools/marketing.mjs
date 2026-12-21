@@ -759,15 +759,31 @@ async function contactFields(ctx) {
 const FORM_TYPES = {
   text: 'text', textarea: 'textarea', email: 'email', tel: 'tel', number: 'number', url: 'url', date: 'date',
   select: 'select', checkboxes: 'checkboxgrp', radio: 'radiogrp', hidden: 'hidden',
+  turnstile: 'plugin.turnstile', honeypot: 'captcha',
 };
 const TYPE_NAME = { ...Object.fromEntries(Object.entries(FORM_TYPES).map(([k, v]) => [v, k])), button: 'submit button', freetext: 'text block', freehtml: 'html block' };
+// Spam-check fields, with their default alias and settings: the Cloudflare
+// Turnstile widget, and a captcha with no answer (a hidden honeypot).
+const SPAM_FIELDS = {
+  'plugin.turnstile': { alias: 'turnstile', properties: { explicitConsent: 0, size: 'normal', theme: 'auto' } },
+  captcha: { alias: 'homepage', properties: { captcha: '', placeholder: '', errorMessage: '' } },
+};
+const isSpamField = (f) => f.type === 'plugin.turnstile' || (f.type === 'captcha' && !(f.properties && f.properties.captcha));
+const showLabel = (type) => type !== 'hidden' && !SPAM_FIELDS[type];
+const newAlias = (s) => (s.alias ? s.alias.trim() : (s.type && SPAM_FIELDS[FORM_TYPES[s.type]] || {}).alias || aliasFrom(s.label, 25));
+const SPAM_NOTE = 'A form posted from a public page (a landing page or a website) gets both spam checks, before the submit button: '
+  + 'a turnstile field (label "Spam check") and a honeypot field (label "Homepage", alias homepage). The honeypot is hidden and refuses submissions that fill it in. '
+  + 'The turnstile field works only once Cloudflare Turnstile is set up in email marketing (Settings > Plugins > Cloudflare Turnstile, with its site key and secret key, published); until then email marketing refuses it. '
+  + 'From then on a submission without a valid Turnstile token is refused: a landing page shows the widget itself, but a website that posts its own HTML must render Turnstile in the form (it posts cf-turnstile-response) first.';
+const TURNSTILE_OFF = 'Email marketing refused the Turnstile field: Cloudflare Turnstile isn\'t set up there yet. '
+  + 'In email marketing, Settings > Plugins > Cloudflare Turnstile needs its site key and secret key, and to be published; then try again.';
 // The property that holds a list type's options.
 const OPTION_KEY = { select: 'list', checkboxgrp: 'optionlist', radiogrp: 'optionlist' };
 const LIST_FIELD_TYPES = ['select', 'multiselect', 'boolean', 'country', 'region', 'timezone', 'locale', 'lookup'];
 
 const FORM_FIELD_PROPS = {
   label: str('Label shown on the form', 190),
-  type: { type: 'string', enum: Object.keys(FORM_TYPES), description: 'Field type. Default: text. checkboxes and radio take options; hidden has no label on the page' },
+  type: { type: 'string', enum: Object.keys(FORM_TYPES), description: 'Field type. Default: text. checkboxes and radio take options; hidden has no label on the page; turnstile and honeypot are spam checks and take only a label (one of each per form)' },
   required: { type: 'boolean', description: 'Must be filled in' },
   contact_field: str('Alias of the contact field it saves to (from marketing_list_fields); "none" for none. An email field saves to email unless this says none', 100),
   options: { ...OPTIONS, description: 'Choices for select, checkboxes and radio. Leave out on a select saved to a contact field with choices to use that field\'s' },
@@ -790,7 +806,7 @@ const formFieldOut = (f) => {
   const key = OPTION_KEY[f.type];
   const mapped = (f.mappedObject === 'contact' || !f.mappedObject) && f.mappedField ? f.mappedField : f.leadField;
   return {
-    id: f.id, alias: f.alias, label: f.label, type: TYPE_NAME[f.type] || f.type,
+    id: f.id, alias: f.alias, label: f.label, type: f.type === 'captcha' && p.captcha ? 'captcha' : TYPE_NAME[f.type] || f.type,
     required: f.isRequired ? true : undefined,
     contact_field: mapped || undefined,
     options: key ? (Number(p.syncList) && mapped ? `the contact field's (${mapped})` : optionsOf(p[key])) : undefined,
@@ -882,6 +898,23 @@ const formOut = (f, ctx, full = false) => {
 };
 const POST_NOTE = 'A website posts to submit_url with each field as mauticform[<alias>] and mauticform[formId] set to the form id.';
 
+// Saves a form; Mautic refusing the plugin.turnstile field type becomes the TURNSTILE_OFF message.
+async function sendForm(ctx, method, path, json) {
+  try {
+    return (await ctx.apps.marketing.call(method, path, { json })).body;
+  } catch (e) {
+    if (e.status === 400 && /plugin\.turnstile/.test(JSON.stringify(e.body ?? ''))) throw fail(TURNSTILE_OFF);
+    throw e;
+  }
+}
+
+// At most one Turnstile and one honeypot among the form's fields.
+function oneSpamCheckEach(fields) {
+  for (const t of Object.keys(SPAM_FIELDS)) {
+    if (fields.filter((f) => f.type === t && isSpamField(f)).length > 1) throw fail(`A form has one ${TYPE_NAME[t]} field at most.`);
+  }
+}
+
 async function getForm(ctx, id) {
   const { body: b } = await ctx.apps.marketing.call('GET', `/api/forms/${id}`, { ok: [404] });
   if (!b || !b.form) throw fail(`No form with id ${id}.`);
@@ -892,6 +925,15 @@ async function getForm(ctx, id) {
 // (an existing field), only what `s` changes.
 function formField(s, cur, known) {
   const type = s.type ? FORM_TYPES[s.type] : cur ? cur.type : 'text';
+  const spam = SPAM_FIELDS[type];
+  if (spam && (!cur || s.type || isSpamField(cur))) {
+    const extra = ['required', 'contact_field', 'options', 'multiple', 'default_value', 'help', 'placeholder']
+      .filter((k) => s[k] != null && !(k === 'contact_field' && /^none$/i.test(s[k].trim())));
+    if (extra.length) throw fail(`${s.label || cur.label}: a ${TYPE_NAME[type]} field takes only a label, not ${extra.join(', ')}.`);
+    const out = !cur || s.type ? { type, isRequired: false, mappedObject: null, mappedField: '', properties: { ...spam.properties } } : {};
+    if (s.label != null) out.label = s.label.trim();
+    return { out, mapped: '' };
+  }
   const out = {};
   if (!cur || s.type) out.type = type;
   if (s.label != null) out.label = s.label.trim();
@@ -1802,7 +1844,7 @@ export default [
     description: 'Create a standalone form whose fields save to contact fields, with a submit button last. After a submit it shows message, goes to redirect_url (such as a landing page), or else goes back to the page. '
       + 'It can have actions: email the person, add them to a segment, or start a file download. '
       + 'Published unless published is false, so it takes submissions at once. Contact fields it needs must exist first (marketing_list_fields, marketing_create_field). '
-      + 'Returns the existing form if the name is taken. ' + POST_NOTE + ' ' + ACTION_NOTE + CATEGORY_RULE,
+      + 'Returns the existing form if the name is taken. ' + POST_NOTE + ' ' + SPAM_NOTE + ' ' + ACTION_NOTE + CATEGORY_RULE,
     input: {
       properties: {
         name: str('Form name', 190),
@@ -1830,21 +1872,20 @@ export default [
       const used = new Set();
       const mappedTo = new Map();
       const out = fields.map((s) => {
-        const a = s.alias ? s.alias.trim() : aliasFrom(s.label, 25);
+        const a = newAlias(s);
         if (!a || !ALIAS.test(a)) throw fail(`${s.label}: alias must start with a letter and have only lowercase letters, digits and _.`);
         if (a === 'submit' || used.has(a)) throw fail(`Two fields are named "${a}".`);
         used.add(a);
         const { out: f, mapped } = formField(s, null, known);
         if (mapped && mappedTo.has(mapped)) throw fail(`${mappedTo.get(mapped)} and ${s.label} both save to ${mapped}; a form saves to each contact field once.`);
         if (mapped) mappedTo.set(mapped, s.label);
-        return { ...f, alias: a, showLabel: f.type !== 'hidden' };
+        return { ...f, alias: a, showLabel: showLabel(f.type) };
       });
-      const { body: b } = await ctx.apps.marketing.call('POST', '/api/forms/new', {
-        json: {
-          name: name.trim(), ...(alias ? { alias } : {}), description: [description, stamp(ctx)].filter(Boolean).join('\n\n'),
-          formType: 'standalone', isPublished: !!published, category: cat.id, ...after,
-          fields: [...out, SUBMIT(submit_label)], ...(acts.length ? { actions: acts } : {}),
-        },
+      oneSpamCheckEach(out);
+      const b = await sendForm(ctx, 'POST', '/api/forms/new', {
+        name: name.trim(), ...(alias ? { alias } : {}), description: [description, stamp(ctx)].filter(Boolean).join('\n\n'),
+        formType: 'standalone', isPublished: !!published, category: cat.id, ...after,
+        fields: [...out, SUBMIT(submit_label)], ...(acts.length ? { actions: acts } : {}),
       });
       const form = b && b.form;
       if (!form) throw fail('Email marketing didn\'t return the new form.');
@@ -1861,7 +1902,7 @@ export default [
       + 'change fields (by alias: label, required, contact field, options, default value, help, placeholder) or remove fields. A field\'s alias and type aren\'t changed: '
       + 'websites post by the alias, and a new type means removing the field (its past answers go with it) and adding it again. '
       + 'Also its category, what happens after a submit (a message, a redirect_url such as a landing page, or back to the page), and its actions: add them (email the person, add them to a segment, start a file download) or remove them by id. '
-      + ACTION_NOTE,
+      + SPAM_NOTE + ' ' + ACTION_NOTE,
     input: {
       properties: {
         form_id: { type: 'integer', description: 'Form id (from marketing_list_forms)' },
@@ -1916,13 +1957,14 @@ export default [
       if (submit_label) buttons.filter((f) => send.has(f.id)).forEach((f) => { send.get(f.id).label = submit_label; });
       const aliases = new Set(kept.map((f) => f.alias));
       const added = add_fields.map((s) => {
-        const a = s.alias ? s.alias.trim() : aliasFrom(s.label, 25);
+        const a = newAlias(s);
         if (!a || !ALIAS.test(a)) throw fail(`${s.label}: alias must start with a letter and have only lowercase letters, digits and _.`);
         if (aliases.has(a)) throw fail(`The form already has a field "${a}".`);
         aliases.add(a);
         const { out } = formField(s, null, known);
-        return { ...out, alias: a, showLabel: out.type !== 'hidden' };
+        return { ...out, alias: a, showLabel: showLabel(out.type) };
       });
+      oneSpamCheckEach([...kept, ...added]);
       // Each contact field once per form.
       const mappedTo = new Map();
       for (const f of [...kept.map((k) => ({ alias: k.alias, cur: k, s: send.get(k.id) })), ...added.map((x) => ({ alias: x.alias, s: x }))]) {
@@ -1949,7 +1991,7 @@ export default [
         const btn = kept.filter((f) => f.type === 'button').map((f) => send.get(f.id));
         json.fields = [...notButton, ...added, ...btn];
       }
-      const saved = fieldsChanged || formChanged ? (await mkt.call('PATCH', `/api/forms/${form_id}/edit`, { json })).body.form : null;
+      const saved = fieldsChanged || formChanged ? (await sendForm(ctx, 'PATCH', `/api/forms/${form_id}/edit`, json)).form : null;
       if (!saved) return { updated: true, ...formOut(await getForm(ctx, form_id), ctx, true) };
       const notes = aliasNotes(saved, added.map((f) => f.alias), kept.filter((f) => f.type !== 'button').length);
       return { updated: true, ...formOut(saved, ctx, true), ...(newActions.length ? { action_note: ACTION_NOTE } : {}), ...(notes.length ? { alias_notes: notes } : {}) };

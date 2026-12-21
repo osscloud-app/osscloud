@@ -101,11 +101,22 @@ jobs:
         run: cmp launcher/tokens.css hub/tokens.css
 
       - name: Release notes have a complete header
-        run: scripts/check-release-notes.sh releases/r*.md
+        run: shopt -s nullglob; scripts/check-release-notes.sh releases/r*.md releases/next/*.md
+
+      - name: Release notes tests
+        run: scripts/test/cut-release.test.sh
 
       - name: A release tag has release notes
         if: startsWith(github.ref, 'refs/tags/r')
         run: scripts/check-release-notes.sh "releases/${GITHUB_REF_NAME}.md"
+
+      - name: A release tag has no change notes left in releases/next/
+        if: startsWith(github.ref, 'refs/tags/r')
+        run: |
+          shopt -s nullglob; left=(releases/next/*.md)
+          if [ ${#left[@]} -gt 0 ]; then
+            echo "::error::not in releases/${GITHUB_REF_NAME}.md: ${left[*]} (run scripts/cut-release.sh before tagging)"; exit 1
+          fi
 
   # Fails on any tracked line that matches a pattern in the OSS_DENY_LIST
   # secret (one Perl regex per line, # comments allowed); OSS_DENY_ACCEPT

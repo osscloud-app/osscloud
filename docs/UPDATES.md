@@ -135,28 +135,45 @@ Trivy on any image the PR changes (it fails on a critical CVE with a fix).
 
 | When | What |
 |---|---|
-| Monday | Renovate's pull requests arrive before 07:00 UTC and the digest at 08:00. Merge, write the notes, tag, and upgrade the canary (steps 1–5 below). |
+| Monday | Renovate's pull requests arrive before 07:00 UTC and the digest at 08:00. Merge, cut the release, tag, and upgrade the canary (steps 1–5 below). |
 | Tuesday | The early ring (step 6). |
 | Wednesday or Thursday | The general ring (step 7). |
 | First Monday of the month | Also rebase the patched builds (Mautic, Libredesk, cal.diy, Attendee) onto their latest upstream, and review the majors waiting on the Dependency Dashboard. |
 | Every quarter | Plan the end-of-life findings (`upstream(eol)` issues) and the database majors (Postgres, MySQL, Valkey, RabbitMQ), which Renovate never proposes. |
 
+Every change that needs anything at upgrade time carries its own notes:
+its pull request adds `releases/next/<topic>.md` (a copy of
+`releases/TEMPLATE.md`, with the header for that change alone). Changes are
+merged into `main` as they're ready; nothing is tagged until the release is
+cut. The header tells the upgrade script what to do:
+
+- `migrates: yes|no`: whether a database schema changes, which decides
+  whether going back needs a database restore.
+- `services:` usually `all`; `none` when no service changes.
+- `setup:` setup scripts to re-run, for example `provisioning`.
+- `restart:` for example `n8n` when `stack/n8n/` changed.
+  Services that mount a single file the release changed (the launcher's
+  CGI scripts, for example) are restarted by the upgrade script on its
+  own, so they don't need listing here.
+- `manual:` steps a person must do; the upgrade stops and asks.
+
 1. **Merge the week's Renovate PRs** you're happy with. Each PR says what to
    check for that app: provisioning tables, Plane's Caddyfile, Twenty Apps,
-   sign-in. Merge them into `main` one by one, so CI checks each.
-2. **Write the release notes:** copy `releases/TEMPLATE.md` to
-   `releases/r2026.12.1.md`. The header tells the upgrade script what to do:
-   - `migrates: yes|no`: whether a database schema changes, which decides
-     whether going back needs a database restore.
-   - `services:` usually `all`.
-   - `setup:` setup scripts to re-run, for example `provisioning`.
-   - `restart:` for example `n8n` when `stack/n8n/` changed.
-     Services that mount a single file the release changed (the launcher's
-     CGI scripts, for example) are restarted by the upgrade script on its
-     own, so they don't need listing here.
-   - `manual:` steps a person must do; the upgrade stops and asks.
-3. **Merge the notes:** commit them on a branch, open a pull request and
-   merge it into `main` once CI passes. CI checks the notes' header there.
+   sign-in. Merge them into `main` one by one, so CI checks each. Add a
+   `releases/next/` file for any that needs one.
+2. **Cut the release:** on a branch from `main`, combine every file in
+   `releases/next/` into the release's notes:
+
+   ```bash
+   scripts/cut-release.sh "Twenty v2.60, security updates for n8n"
+   ```
+
+   It writes `releases/<next tag>.md` (one header for all the changes, each
+   change's lines, and each section such as "Checks after the upgrade" once)
+   and removes the files it used. `--dry-run` prints it first; `--tag` picks
+   another tag. Read it over and tidy the wording.
+3. **Merge the notes:** commit them, open a pull request and merge it into
+   `main` once CI passes. CI checks the notes' header there.
 4. **Tag `main` and push the tag:**
 
    ```bash
@@ -167,7 +184,8 @@ Trivy on any image the PR changes (it fails on a critical CVE with a fix).
    git push origin r2026.12.1
    ```
 
-   CI checks the notes' header again on the tag.
+   CI checks the notes' header again on the tag, and fails it if
+   `releases/next/` still has files (changes merged after the cut: cut again).
 5. **Canary:**
 
    ```bash
@@ -269,8 +287,10 @@ When a `security/<severity>` issue or a Renovate security PR arrives:
    - **Reachable:** carry on, keeping to the deadline below.
 2. **Bump the version** in `versions.env`, or merge Renovate's PR. Add the
    fixed version to `ops/min-versions.tsv`, so no release can go below it.
-3. **Tag a hotfix release** (`r2026.12.2`, notes as usual) and roll it out:
-   canary first with a 1-hour soak, then early, then general.
+3. **Cut and tag a hotfix release** (`r2026.12.2`): the fix's
+   `releases/next/` file, then steps 2–4 of the weekly release. It takes
+   whatever else is waiting in `releases/next/` with it. Roll it out: canary
+   first with a 1-hour soak, then early, then general.
 4. **The issue closes itself** on the next nightly run after the bump is on
    `main`, with a comment naming the new pin. Comment the release tag on it.
 
