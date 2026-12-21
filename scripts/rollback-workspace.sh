@@ -95,7 +95,9 @@ if [ -n "$APP" ]; then
   else
     echo "the copy names no release to go back to: $APP starts as it is, with the restored data"
     # shellcheck disable=SC2086
-    dc start $svcs
+    drop_stopped_oneshots $svcs
+    # shellcheck disable=SC2086
+    dc up -d --no-deps $svcs
   fi
   [[ " $svcs " != *" caddy "* ]] || caddy_reload || true
   if app_basic_checks "$APP" "$TIMEOUT"; then

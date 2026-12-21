@@ -3,7 +3,7 @@
 # advisories workflow adds a line when a new advisory's fix
 # is newer than what is here. Tab-separated: variable, minimum, reason.
 AUTHENTIK_VERSION	2026.8.7	Nov 2026 batch incl. forward-auth path normalisation, request smuggling, policy fail-open (GHSA-55mc-jpww-xm3p, GHSA-hp5v-fgcf-jhrh, GHSA-jw8g-8f5p-9pwm)
-TWENTY_VERSION	2.52.0	credential leak (2.7.0) + field read bypass (GHSA-j86q-q8c2-f8x7)
+TWENTY_VERSION	2.73.0	SSRF guard bypass (GHSA-wgjw-p57w-p632) + Dec 2026 access-control batch (GHSA-gww5-8x39-v3mr, GHSA-7h4p-6546-mvmg, GHSA-9m54-4gch-vgjv, GHSA-gr9x-2mj9-xjj8, GHSA-p9p4-gg8h-qv2j, GHSA-q23v-p87j-387x, GHSA-h4f6-m4hv-fv5p)
 N8N_VERSION	2.50.9	credential XSS + item-path prototype pollution (GHSA-crff-57pm-j5ph, GHSA-wmc2-39vm-5q69) + three medium (Dec 2026)
 DOCUMENSO_VERSION	2.19.0	admin panel disclosure (GHSA-3494-9j87-fj64)
 INVOICENINJA_VERSION	5.13.28	Nov 2026 access-control fix

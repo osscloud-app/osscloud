@@ -216,6 +216,19 @@ app_held_lines() { grep -E "^[A-Z0-9_]+=.*#[[:space:]]*hold: $1 " "$WS/.env" 2>/
 # Files a workspace has that git doesn't track, linked into a held checkout.
 HELD_LINKS=".env compose.test.yaml stack/documenso/cert.p12 stack/local-ca"
 
+# drop_stopped_oneshots <service>...: removes the stopped containers of these
+# services whose restart policy is "no", so the next up -d makes them anew.
+drop_stopped_oneshots() {
+  local s c
+  for s in "$@"; do
+    for c in $(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" \
+        --filter "label=com.docker.compose.service=$s" --filter status=exited --filter status=created); do
+      [ "$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$c")" = no ] || continue
+      docker rm "$c" >/dev/null
+    done
+  done
+}
+
 # app_run_held <app> <release>: runs the app's services as <release> defines
 # them, from a checkout of it in $WS/.held/<app>.
 app_run_held() {
@@ -230,6 +243,8 @@ app_run_held() {
   done
   svcs=$(app_services "$app")
   [ -n "$svcs" ] || return 0
+  # shellcheck disable=SC2086
+  drop_stopped_oneshots $svcs
   # shellcheck disable=SC2086
   (cd "$dir" && docker compose -p "$PROJECT" up -d --no-deps $svcs)
 }

@@ -502,6 +502,8 @@ upgrade_app() { # upgrade_app <app>
   # c. new version, then its checks
   TOUCHED=1
   # shellcheck disable=SC2086
+  drop_stopped_oneshots $svcs
+  # shellcheck disable=SC2086
   if ! dc up -d --no-deps $svcs; then echo "  FAIL  $app: docker compose up failed"; ok=0; fi
   if [[ " $svcs " == *" caddy "* ]] && ! caddy_reload; then ok=0; fi
   if [ "$ok" = 1 ] && ! app_checks "$app"; then ok=0; fi
