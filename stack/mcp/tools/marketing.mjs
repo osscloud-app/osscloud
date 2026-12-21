@@ -4,16 +4,20 @@
 // steps: add, change, remove, with waits, fixed dates, hours and weekdays),
 // campaign names and categories, deactivating a campaign, deleting one
 // nobody has entered, email and campaign results, per-contact sends, opens and
-// clicks, Do Not Contact set or taken off by hand, custom contact fields, and
-// standalone forms with fields saved to contact fields.
+// clicks, Do Not Contact set or taken off by hand, custom contact fields,
+// standalone forms with fields saved to contact fields and actions, assets
+// (files uploaded from an https address), landing pages, and categories.
+// Every new email, campaign, form, segment, asset and page has a category.
 // No tool sends an email, publishes one or starts a campaign; people added to
-// a segment get what its active campaigns send. Forms are published unless
-// asked otherwise.
+// a segment get what its active campaigns send. Forms, assets and landing
+// pages are published unless asked otherwise.
 
 import fs from 'node:fs';
 import { fail, stamp, text, html, plainText, str, int, limit, isEmail, clip } from './util.mjs';
 import { assigneeFor } from './crm.mjs';
 import { regionName, knowsRegions, countryName } from './regions.mjs';
+import { fetchPublic } from '../lib/fetch-public.mjs';
+import { multipart } from '../lib/social.mjs';
 
 const vals = (o) => (o && typeof o === 'object' ? Object.values(o) : []);
 const DNC_REASON = { 1: 'unsubscribed', 2: 'bounced', 3: 'manual' };
@@ -432,21 +436,38 @@ function stepsOf(camp, tz = 'UTC') {
   return out;
 }
 
-// The category named `name` for campaigns or emails (`bundle`), or one for
-// everything ('global'). null for "none".
-async function categoryFor(ctx, bundle, name) {
+// Mautic's category bundles, by the name the tools use.
+const BUNDLES = { email: 'email', campaign: 'campaign', form: 'form', segment: 'segment', asset: 'asset', page: 'page' };
+const BUNDLE_NAME = { email: 'email', campaign: 'campaign', form: 'form', segment: 'segment', asset: 'asset', page: 'landing page', global: 'any item' };
+const CATEGORY_RULE = ' Every new item goes in a category: one from marketing_list_categories, or a new one made with marketing_create_category.';
+const aOr = (w) => (/^[aeiou]/i.test(w) ? `an ${w}` : `a ${w}`);
+const categoryArg = (kind) => str(`Category, by name (an existing ${BUNDLE_NAME[kind]} category, from marketing_list_categories)`, 190);
+
+// Every category, oldest first.
+async function allCategories(ctx) {
+  const { body: b } = await ctx.apps.marketing.call('GET', '/api/categories', { query: { limit: 500, orderBy: 'id', orderByDir: 'ASC' } });
+  return vals(b && b.categories);
+}
+
+// The category named `name` for one kind of item (`bundle`), or one for
+// everything ('global'). null for "none" when `none` is allowed.
+async function categoryFor(ctx, bundle, name, none = true) {
+  if (name == null || !String(name).trim()) throw fail(`Give ${aOr(BUNDLE_NAME[bundle])} category.` + CATEGORY_RULE);
   const w = String(name).trim().toLowerCase();
-  if (/^(none|no category|uncategorized)$/.test(w)) return null;
-  const { body: b } = await ctx.apps.marketing.call('GET', '/api/categories', { query: { limit: 500 } });
-  const all = vals(b && b.categories).filter((c) => c.bundle === bundle || c.bundle === 'global');
+  if (/^(none|no category|uncategorized)$/.test(w)) {
+    if (none) return null;
+    throw fail(`Give ${aOr(BUNDLE_NAME[bundle])} category.` + CATEGORY_RULE);
+  }
+  const all = (await allCategories(ctx)).filter((c) => c.bundle === bundle || c.bundle === 'global');
   let hit = all.filter((c) => String(c.title).toLowerCase() === w);
   if (!hit.length) hit = all.filter((c) => String(c.title).toLowerCase().includes(w));
   if (hit.length === 1) return hit[0];
   const names = all.map((c) => c.title).join(', ') || 'none yet';
   throw fail(hit.length
-    ? `More than one ${bundle} category matches "${name}": ${hit.map((c) => c.title).join(', ')}.`
-    : `No ${bundle} category called "${name}". ${bundle === 'campaign' ? 'Campaign' : 'Email'} categories: ${names}. New ones are made in Email marketing, under Settings > Categories.`);
+    ? `More than one ${BUNDLE_NAME[bundle]} category matches "${name}": ${hit.map((c) => c.title).join(', ')}.`
+    : `No ${BUNDLE_NAME[bundle]} category called "${name}". ${BUNDLE_NAME[bundle][0].toUpperCase() + BUNDLE_NAME[bundle].slice(1)} categories: ${names}. Make one with marketing_create_category.`);
 }
+const categoryOut = (c) => ({ id: c.id, name: c.title, kind: BUNDLE_NAME[c.bundle] || c.bundle, description: c.description || undefined, color: c.color ? `#${String(c.color).replace(/^#/, '')}` : undefined });
 // The kinds of note Mautic's contact notes take.
 const NOTE_TYPES = ['general', 'email', 'call', 'meeting'];
 
@@ -491,7 +512,7 @@ const EMAIL_INPUT = {
   preheader: str('Preview text shown after the subject', 190),
   body: str('Body as plain text; blank lines start new paragraphs', 20000),
   body_html: str('Body as HTML, instead of body', 50000),
-  category: str('Category, by name (an existing email category); "none" for no category', 190),
+  category: str('Category, by name (an existing email category, from marketing_list_categories)', 190),
   from_name: str('Sender name. Default: the sender of the newest email sent as the signed-in person, or their name', 190),
   from_address: str('Sender address. Default: the address of the newest email sent as the signed-in person, or of the newest email with one', 190),
   segment_ids: {
@@ -777,16 +798,80 @@ const formFieldOut = (f) => {
     default_value: f.defaultValue || undefined, help: f.helpMessage || undefined, placeholder: p.placeholder || undefined,
   };
 };
-const actionOut = (a) => ({
-  id: a.id, name: a.name, type: a.type,
-  settings: a.properties && Object.keys(a.properties).length ? clip(JSON.stringify(a.properties), 300) : undefined,
-});
+const ACTION_TYPES = { send_email: 'email.send.lead', add_to_segment: 'lead.changelist', download_asset: 'asset.download' };
+const ACTION_NAME = Object.fromEntries(Object.entries(ACTION_TYPES).map(([k, v]) => [v, k]));
+const actionOut = (a) => {
+  const p = a.properties && typeof a.properties === 'object' ? a.properties : {};
+  const known = ACTION_NAME[a.type];
+  return {
+    id: a.id, name: a.name, type: known || a.type,
+    ...(known === 'send_email' ? { email_id: Number(p.email) || undefined } : {}),
+    ...(known === 'add_to_segment' ? { segment_ids: vals(p.addToLists).map(Number) } : {}),
+    ...(known === 'download_asset' ? { asset_id: Number(p.asset) || undefined } : {}),
+    settings: !known && Object.keys(p).length ? clip(JSON.stringify(p), 300) : undefined,
+  };
+};
+const NEW_ACTION = {
+  type: 'object', additionalProperties: false, required: ['type'],
+  properties: {
+    type: { type: 'string', enum: Object.keys(ACTION_TYPES), description: 'send_email: email the person who sent the form (email_id); add_to_segment: add them to a segment (segment_id); download_asset: start a file download after the form is sent (asset_id)' },
+    email_id: { type: 'integer', description: 'send_email: a template email (from marketing_list_emails). It goes out only while the email is published' },
+    segment_id: { type: 'integer', description: 'add_to_segment: the segment (from marketing_list_segments)' },
+    asset_id: { type: 'integer', description: 'download_asset: the asset (from marketing_list_assets)' },
+    name: str('Name shown on the form\'s actions. Default: from the type and item', 190),
+  },
+};
+const ACTION_NOTE = 'Actions run on every submission, in order. A send_email action sends only while its email is published, and sends even to people marked Do Not Contact (they asked for it).';
+
+// Mautic's settings for new actions, after checking the email, segment or asset each names.
+async function formActions(ctx, list, start = 0) {
+  const mkt = ctx.apps.marketing;
+  const out = [];
+  for (const [i, a] of list.entries()) {
+    let name = a.name;
+    let properties;
+    if (a.type === 'send_email') {
+      if (!a.email_id) throw fail('send_email needs email_id.');
+      const e = await getEmail(ctx, a.email_id);
+      if (e.emailType === 'list') throw fail(`Email ${a.email_id} is a segment email; a form sends a template email.`);
+      properties = { email: a.email_id };
+      name = name || `Send email: ${e.name}`;
+    } else if (a.type === 'add_to_segment') {
+      if (!a.segment_id) throw fail('add_to_segment needs segment_id.');
+      const { body: b } = await mkt.call('GET', `/api/segments/${a.segment_id}`, { ok: [404] });
+      if (!b || !b.list) throw fail(`No segment with id ${a.segment_id}.`);
+      properties = { addToLists: [a.segment_id], removeFromLists: [] };
+      name = name || `Add to segment: ${b.list.name}`;
+    } else {
+      if (!a.asset_id) throw fail('download_asset needs asset_id.');
+      const asset = await getAsset(ctx, a.asset_id);
+      properties = { asset: a.asset_id };
+      name = name || `Download: ${asset.title}`;
+    }
+    out.push({ name: name.slice(0, 190), type: ACTION_TYPES[a.type], order: start + i + 1, properties });
+  }
+  return out;
+}
+
+// postAction for a message, a redirect address or neither; undefined when neither is given.
+function afterSubmit(message, redirect_url) {
+  if (message != null && redirect_url != null) throw fail('Give message or redirect_url, not both.');
+  if (redirect_url != null) {
+    if (/^none$/i.test(redirect_url.trim())) return { postAction: 'return', postActionProperty: '' };
+    let u;
+    try { u = new URL(redirect_url.trim()); } catch { throw fail('redirect_url must be a full https:// address.'); }
+    if (u.protocol !== 'https:') throw fail('redirect_url must be a full https:// address.');
+    return { postAction: 'redirect', postActionProperty: u.href };
+  }
+  if (message != null) return /^none$/i.test(message.trim()) ? { postAction: 'return', postActionProperty: '' } : { postAction: 'message', postActionProperty: message };
+  return undefined;
+}
 const byOrder = (list) => vals(list).sort((x, y) => (Number(x.order) || 0) - (Number(y.order) || 0));
 const formOut = (f, ctx, full = false) => {
   const fields = byOrder(f.fields);
   const host = ctx.apps.marketing.host;
   return {
-    id: f.id, name: f.name, alias: f.alias, published: !!f.isPublished, kind: f.formType || undefined,
+    id: f.id, name: f.name, alias: f.alias, published: !!f.isPublished, kind: f.formType || undefined, category: categoryName(f),
     after_submit: f.postAction === 'message' ? `shows: ${text(f.postActionProperty)}`
       : f.postAction === 'redirect' ? `goes to ${f.postActionProperty}` : 'back to the page',
     ...(full ? { description: f.description || undefined, fields: fields.map(formFieldOut), actions: vals(f.actions).map(actionOut) }
@@ -857,6 +942,59 @@ const aliasNotes = (saved, asked, from = 0) => {
     .map(([a, got]) => `Email marketing saved "${a}" as "${got || 'another name'}" (a reserved word or taken): the website must post mauticform[${got || '?'}].`);
 };
 
+// File types Mautic takes as assets (its allowed_extensions).
+const ASSET_TYPES = ['csv', 'doc', 'docx', 'epub', 'gif', 'jpg', 'jpeg', 'mpg', 'mpeg', 'mp3', 'odt', 'odp', 'ods', 'pdf', 'png', 'ppt', 'pptx', 'tif', 'tiff', 'txt', 'xls', 'xlsx', 'wav'];
+const MIME_TYPE = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'text/csv': 'csv', 'text/plain': 'txt' };
+const ASSET_MAX_MB = 50;
+const assetOut = (a) => ({
+  id: a.id, title: a.title, category: categoryName(a), published: !!a.isPublished, description: a.description || undefined,
+  file: a.originalFileName || undefined, type: a.extension || undefined, size_kb: a.size ? Math.round(Number(a.size) / 1024) : undefined,
+  downloads: a.downloadCount ?? undefined, unique_downloads: a.uniqueDownloadCount ?? undefined,
+  download_url: a.downloadUrl || undefined, email_token: `{assetlink=${a.id}}`,
+});
+const ASSET_NOTE = 'Link download_url (or put email_token in an email\'s body) so each download counts in Email marketing, and against the contact when they come from an email or are known to it. '
+  + 'Add ?stream=1 to download_url to open the file in the browser instead of saving it.';
+
+async function getAsset(ctx, id) {
+  const { body: b } = await ctx.apps.marketing.call('GET', `/api/assets/${id}`, { ok: [404] });
+  if (!b || !b.asset) throw fail(`No asset with id ${id}.`);
+  return b.asset;
+}
+
+// Downloads `url` and saves it in Mautic's asset folder -> { file, name } (its
+// stored name and its original name).
+async function uploadAsset(ctx, url, fileName) {
+  let got;
+  try {
+    got = await (ctx.fetchPublic || fetchPublic)(url, { maxBytes: ASSET_MAX_MB * 1024 * 1024, timeout: 120000, own: (ctx.apps.rooms && ctx.apps.rooms.ownHosts) || [] });
+  } catch (e) { throw fail(`Couldn't download it: ${e.message}`); }
+  const name = String(fileName || got.name || 'file').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 180);
+  const ext = (/\.([a-z0-9]+)$/i.exec(name) || [])[1]?.toLowerCase() || MIME_TYPE[got.type];
+  if (!ext || !ASSET_TYPES.includes(ext)) throw fail(`Email marketing takes these file types as assets: ${ASSET_TYPES.join(', ')}. That file is ${ext || got.type || 'of an unknown type'}.`);
+  const full = /\.[a-z0-9]+$/i.test(name) ? name : `${name}.${ext}`;
+  const mp = multipart('file', { data: got.buffer, type: got.type || 'application/octet-stream', name: full });
+  const { body: b } = await ctx.apps.marketing.call('POST', '/api/files/media/new', { body: mp.body, headers: { 'Content-Type': mp.type }, timeout: 180000 });
+  const file = b && b.file && b.file.name;
+  if (!file) throw fail('Email marketing didn\'t save the file.');
+  return { file, name: full, bytes: got.buffer.length };
+}
+const dropUpload = (ctx, file) => ctx.apps.marketing.call('DELETE', `/api/files/media/${encodeURIComponent(file)}/delete`, { ok: 'any' }).catch(() => {});
+
+const pageUrl = (ctx, p) => `https://${ctx.apps.marketing.host}/${p.alias}`;
+const pageOut = (p, ctx, full = false) => ({
+  id: p.id, title: p.title, alias: p.alias, category: categoryName(p), published: !!p.isPublished,
+  meta_description: p.metaDescription || undefined, hits: p.hits ?? undefined, unique_hits: p.uniqueHits ?? undefined,
+  url: pageUrl(ctx, p), edit_url: `https://${ctx.apps.marketing.host}/s/pages/edit/${p.id}`,
+  ...(full ? { html: String(p.customHtml || '') } : {}),
+});
+const PAGE_NOTE = 'A landing page is a full HTML page at url. Asset links in it (an asset\'s download_url) count downloads; {assetlink=ID} works in pages too.';
+const HTML_DOC = /<html[\s>]/i;
+async function getPage(ctx, id) {
+  const { body: b } = await ctx.apps.marketing.call('GET', `/api/pages/${id}`, { ok: [404] });
+  if (!b || !b.page) throw fail(`No landing page with id ${id}.`);
+  return b.page;
+}
+
 export default [
   {
     name: 'marketing_find_contact', app: 'marketing', title: 'Find a marketing contact',
@@ -879,7 +1017,7 @@ export default [
     input: { properties: {} },
     async run(_a, ctx) {
       const { body } = await ctx.apps.marketing.call('GET', '/api/segments', { query: { limit: 200 } });
-      return { segments: vals(body.lists).map((s) => ({ id: s.id, name: s.name, published: s.isPublished, description: s.description || undefined })) };
+      return { segments: vals(body.lists).map((s) => ({ id: s.id, name: s.name, published: s.isPublished, category: categoryName(s), description: s.description || undefined })) };
     },
   },
   {
@@ -966,13 +1104,14 @@ export default [
     description: 'Create a campaign that sends a segment\'s contacts a series of emails, one after another, with waits in days between them. '
       + 'A step can instead run on a set date and time (send_on), and can be held to certain hours (between) and days (days). It is saved inactive: someone checks it and activates it in Email marketing. '
       + 'Before creating it, ask the person whether the campaign writes to people who haven\'t asked to hear from them (cold outreach), and pass their answer as daily_limit; don\'t decide it yourself. '
-      + 'With daily_limit true the campaign goes in the "Daily limit" category and takes at most a set number of new contacts from its segment a day, so a big segment goes out over several days.',
+      + 'With daily_limit true the campaign goes in the "Daily limit" category and takes at most a set number of new contacts from its segment a day, so a big segment goes out over several days. '
+      + 'Otherwise it needs a category.' + CATEGORY_RULE,
     input: {
       properties: {
         name: str('Campaign name', 190),
         description: str('What the campaign is for', 1000),
         daily_limit: { type: 'boolean', description: 'The person\'s answer: true for cold outreach, which takes at most a set number of new contacts a day; false for people who asked to hear from them' },
-        category: str('Category, by name (an existing campaign category). Leave out when daily_limit is true', 190),
+        category: str('Category, by name (an existing campaign category, from marketing_list_categories). Needed unless daily_limit is true, which uses "Daily limit"', 190),
         segment_id: { type: 'integer', description: 'Segment whose contacts enter the campaign (from marketing_list_segments)' },
         steps: {
           type: 'array', minItems: 1, maxItems: 10, description: 'The emails in the order they are sent',
@@ -992,9 +1131,10 @@ export default [
       const mkt = ctx.apps.marketing;
       if (typeof daily_limit !== 'boolean') throw fail('Ask the person whether this campaign is cold outreach (people who haven\'t asked to hear from them), then pass daily_limit: true or false.');
       if (daily_limit && category) throw fail('A campaign with a daily limit is in the "Daily limit" category, so it can\'t have another one. Leave category out.');
+      if (!daily_limit && !category) throw fail('Give the campaign a category.' + CATEGORY_RULE);
       const { body: seg } = await mkt.call('GET', `/api/segments/${segment_id}`);
       if (!seg || !seg.list) throw fail(`No segment with id ${segment_id}.`);
-      const cat = daily_limit ? await limitCategory(ctx) : category ? await categoryFor(ctx, 'campaign', category) : null;
+      const cat = daily_limit ? await limitCategory(ctx) : await categoryFor(ctx, 'campaign', category, false);
       const emails = [];
       for (const st of steps) {
         const e = await getEmail(ctx, st.email_id);
@@ -1319,7 +1459,7 @@ export default [
         campaign_id: { type: 'integer', description: 'Campaign id (from marketing_list_campaigns)' },
         name: str('New name', 190),
         description: str('New description', 1000),
-        category: str('Category, by name (an existing campaign category); "none" for no category', 190),
+        category: categoryArg('campaign'),
       },
       required: ['campaign_id'],
     },
@@ -1330,7 +1470,7 @@ export default [
       const json = {};
       if (name) json.name = name;
       if (description !== undefined) json.description = [description, stamp(ctx)].filter(Boolean).join('\n\n');
-      if (category) json.category = (await categoryFor(ctx, 'campaign', category))?.id ?? null;
+      if (category) json.category = (await categoryFor(ctx, 'campaign', category, false)).id;
       if (!Object.keys(json).length) throw fail('Say what to change.');
       // Sends only these fields, so the steps and sources stay as they are.
       const { body: r } = await mkt.call('PATCH', `/api/campaigns/${campaign_id}/edit`, { json });
@@ -1341,15 +1481,16 @@ export default [
   {
     name: 'marketing_set_campaign_daily_limit', app: 'marketing', write: true, title: 'Turn a campaign\'s daily limit on or off',
     description: 'Put a campaign in the "Daily limit" category, so it takes at most a set number of new contacts from its segments a day (for cold outreach), or take it out. '
-      + 'Contacts already in the campaign carry on as scheduled. Turning it on replaces the campaign\'s category; turning it off leaves it with no category. Confirm with the person first.',
+      + 'Contacts already in the campaign carry on as scheduled. Turning it on replaces the campaign\'s category; turning it off moves it to the category given. Confirm with the person first.',
     input: {
       properties: {
         campaign_id: { type: 'integer', description: 'Campaign id (from marketing_list_campaigns)' },
         daily_limit: { type: 'boolean', description: 'true to limit new contacts a day, false to stop limiting' },
+        category: str('With daily_limit false: the campaign category it moves to (from marketing_list_categories)', 190),
       },
       required: ['campaign_id', 'daily_limit'],
     },
-    async run({ campaign_id, daily_limit }, ctx) {
+    async run({ campaign_id, daily_limit, category: to }, ctx) {
       const mkt = ctx.apps.marketing;
       const { body: b } = await mkt.call('GET', `/api/campaigns/${campaign_id}`);
       if (!b || !b.campaign) throw fail(`No campaign with id ${campaign_id}.`);
@@ -1361,8 +1502,9 @@ export default [
       if (isLimited(camp) === daily_limit) {
         return out(camp, false);
       }
+      if (!daily_limit && !to) throw fail('Say which campaign category it moves to.' + CATEGORY_RULE);
       const before = categoryName(camp);
-      const category = daily_limit ? (await limitCategory(ctx)).id : null;
+      const category = daily_limit ? (await limitCategory(ctx)).id : (await categoryFor(ctx, 'campaign', to, false)).id;
       // Sends only the category, so the steps and sources stay as they are.
       const { body: r } = await mkt.call('PATCH', `/api/campaigns/${campaign_id}/edit`, { json: { category } });
       return out(r.campaign, true, daily_limit && before ? { previous_category: before } : {});
@@ -1571,16 +1713,17 @@ export default [
   },
   {
     name: 'marketing_create_segment', app: 'marketing', write: true, title: 'Create a segment',
-    description: 'Create a segment with no filters: it holds only the contacts added to it. Returns the existing one if the name is taken.',
-    input: { properties: { name: str('Segment name', 190), description: str('What the segment is for', 1000) }, required: ['name'] },
-    async run({ name, description }, ctx) {
+    description: 'Create a segment with no filters: it holds only the contacts added to it. Returns the existing one if the name is taken.' + CATEGORY_RULE,
+    input: { properties: { name: str('Segment name', 190), description: str('What the segment is for', 1000), category: categoryArg('segment') }, required: ['name', 'category'] },
+    async run({ name, description, category }, ctx) {
       const { body: found } = await ctx.apps.marketing.call('GET', '/api/segments', { query: { search: name, limit: 50 } });
       const same = vals(found.lists).find((s) => String(s.name).trim().toLowerCase() === name.trim().toLowerCase());
-      if (same) return { created: false, id: same.id, name: same.name, published: same.isPublished };
+      if (same) return { created: false, id: same.id, name: same.name, published: same.isPublished, category: categoryName(same) };
+      const cat = await categoryFor(ctx, 'segment', category, false);
       const { body: b } = await ctx.apps.marketing.call('POST', '/api/segments/new', {
-        json: { name: name.trim(), description: [description, stamp(ctx)].filter(Boolean).join('\n\n'), isPublished: true, filters: [] },
+        json: { name: name.trim(), description: [description, stamp(ctx)].filter(Boolean).join('\n\n'), isPublished: true, filters: [], category: cat.id },
       });
-      return { created: true, id: b.list.id, name: b.list.name, published: b.list.isPublished };
+      return { created: true, id: b.list.id, name: b.list.name, published: b.list.isPublished, category: categoryName(b.list) || cat.title };
     },
   },
   {
@@ -1656,9 +1799,10 @@ export default [
   },
   {
     name: 'marketing_create_form', app: 'marketing', write: true, title: 'Create a marketing form',
-    description: 'Create a standalone form whose fields save to contact fields, with a submit button last. After a submit it shows message, or else goes back to the page. '
+    description: 'Create a standalone form whose fields save to contact fields, with a submit button last. After a submit it shows message, goes to redirect_url (such as a landing page), or else goes back to the page. '
+      + 'It can have actions: email the person, add them to a segment, or start a file download. '
       + 'Published unless published is false, so it takes submissions at once. Contact fields it needs must exist first (marketing_list_fields, marketing_create_field). '
-      + 'Returns the existing form if the name is taken. ' + POST_NOTE,
+      + 'Returns the existing form if the name is taken. ' + POST_NOTE + ' ' + ACTION_NOTE + CATEGORY_RULE,
     input: {
       properties: {
         name: str('Form name', 190),
@@ -1666,16 +1810,22 @@ export default [
         description: str('What the form is for', 1000),
         fields: { type: 'array', minItems: 1, maxItems: 50, items: NEW_FORM_FIELD, description: 'The fields in order (the submit button is added)' },
         message: str('Text shown after a submit', 2000),
+        redirect_url: str('https address the person goes to after a submit (such as a landing page\'s url), instead of a message', 1000),
         submit_label: str('Submit button text. Default: Submit', 100),
         published: { type: 'boolean', description: 'Default true' },
+        category: categoryArg('form'),
+        actions: { type: 'array', maxItems: 20, items: NEW_ACTION, description: 'What happens on each submission, in order' },
       },
-      required: ['name', 'fields'],
+      required: ['name', 'fields', 'category'],
     },
-    async run({ name, alias, description, fields, message, submit_label, published = true }, ctx) {
+    async run({ name, alias, description, fields, message, redirect_url, submit_label, published = true, category, actions = [] }, ctx) {
       const { body: found } = await ctx.apps.marketing.call('GET', '/api/forms', { query: { search: name, limit: 50 } });
       const same = vals(found && found.forms).find((f) => String(f.name).trim().toLowerCase() === name.trim().toLowerCase());
       if (same) return { created: false, ...formOut(same, ctx, true), note: 'A form with this name exists; use marketing_update_form to change it.' };
       if (alias != null && !/^[a-z][a-z0-9]{0,9}$/.test(alias)) throw fail('alias is up to 10 lowercase letters and digits, starting with a letter.');
+      const after = afterSubmit(message, redirect_url) || { postAction: 'return' };
+      const cat = await categoryFor(ctx, 'form', category, false);
+      const acts = await formActions(ctx, actions);
       const known = await contactFields(ctx);
       const used = new Set();
       const mappedTo = new Map();
@@ -1692,15 +1842,17 @@ export default [
       const { body: b } = await ctx.apps.marketing.call('POST', '/api/forms/new', {
         json: {
           name: name.trim(), ...(alias ? { alias } : {}), description: [description, stamp(ctx)].filter(Boolean).join('\n\n'),
-          formType: 'standalone', isPublished: !!published,
-          ...(message ? { postAction: 'message', postActionProperty: message } : { postAction: 'return' }),
-          fields: [...out, SUBMIT(submit_label)],
+          formType: 'standalone', isPublished: !!published, category: cat.id, ...after,
+          fields: [...out, SUBMIT(submit_label)], ...(acts.length ? { actions: acts } : {}),
         },
       });
       const form = b && b.form;
       if (!form) throw fail('Email marketing didn\'t return the new form.');
       const notes = aliasNotes(form, out.map((f) => f.alias));
-      return { created: true, ...formOut(form, ctx, true), post_note: POST_NOTE, ...(notes.length ? { alias_notes: notes } : {}) };
+      return {
+        created: true, ...formOut(form, ctx, true), post_note: POST_NOTE, ...(acts.length ? { action_note: ACTION_NOTE } : {}),
+        ...(notes.length ? { alias_notes: notes } : {}),
+      };
     },
   },
   {
@@ -1708,15 +1860,20 @@ export default [
     description: 'Change a form: its name, description, message after a submit, submit button text or whether it is published; add fields (before the submit button), '
       + 'change fields (by alias: label, required, contact field, options, default value, help, placeholder) or remove fields. A field\'s alias and type aren\'t changed: '
       + 'websites post by the alias, and a new type means removing the field (its past answers go with it) and adding it again. '
-      + 'Its actions are kept and run on every submission.',
+      + 'Also its category, what happens after a submit (a message, a redirect_url such as a landing page, or back to the page), and its actions: add them (email the person, add them to a segment, start a file download) or remove them by id. '
+      + ACTION_NOTE,
     input: {
       properties: {
         form_id: { type: 'integer', description: 'Form id (from marketing_list_forms)' },
         name: str('New name', 190),
         description: str('New description', 1000),
         message: str('Text shown after a submit; "none" to go back to the page instead', 2000),
+        redirect_url: str('https address the person goes to after a submit (such as a landing page\'s url); "none" to go back to the page instead', 1000),
         submit_label: str('Submit button text', 100),
         published: { type: 'boolean', description: 'true takes submissions; false stops them' },
+        category: categoryArg('form'),
+        add_actions: { type: 'array', maxItems: 20, items: NEW_ACTION, description: 'Actions to add, after the ones it has' },
+        remove_actions: { type: 'array', maxItems: 20, items: { type: 'integer' }, description: 'Ids of actions to remove (from marketing_get_form)' },
         add_fields: { type: 'array', maxItems: 50, items: NEW_FORM_FIELD, description: 'New fields, added in order before the submit button' },
         change_fields: {
           type: 'array', maxItems: 50, description: 'Fields to change, each by its alias',
@@ -1726,8 +1883,10 @@ export default [
       },
       required: ['form_id'],
     },
-    async run({ form_id, name, description, message, submit_label, published, add_fields = [], change_fields = [], remove_fields = [] }, ctx) {
+    async run({ form_id, name, description, message, redirect_url, submit_label, published, category, add_fields = [], change_fields = [], remove_fields = [], add_actions = [], remove_actions = [] }, ctx) {
       const form = await getForm(ctx, form_id);
+      const actionIds = vals(form.actions).map((a) => Number(a.id));
+      for (const id of remove_actions) if (!actionIds.includes(Number(id))) throw fail(`No action ${id} on this form. Its actions: ${actionIds.join(', ') || 'none'}.`);
       const fields = byOrder(form.fields);
       const byAlias = (a) => fields.find((f) => f.alias === a);
       for (const a of [...remove_fields, ...change_fields.map((c) => c.alias)]) {
@@ -1741,9 +1900,11 @@ export default [
       if (name) json.name = name.trim();
       if (description != null) json.description = [description, stamp(ctx)].filter(Boolean).join('\n\n');
       if (published != null) json.isPublished = published;
+      if (category) json.category = (await categoryFor(ctx, 'form', category, false)).id;
       // The after-submit action goes with every edit: as given, or as it is now.
-      Object.assign(json, message == null ? { postAction: form.postAction || 'return', postActionProperty: form.postActionProperty ?? '' }
-        : /^none$/i.test(message.trim()) ? { postAction: 'return', postActionProperty: '' } : { postAction: 'message', postActionProperty: message });
+      Object.assign(json, afterSubmit(message, redirect_url) || { postAction: form.postAction || 'return', postActionProperty: form.postActionProperty ?? '' });
+      const keptActions = vals(form.actions).filter((a) => !remove_actions.map(Number).includes(Number(a.id)));
+      const newActions = await formActions(ctx, add_actions, keptActions.reduce((n, a) => Math.max(n, Number(a.order) || 0), 0));
 
       const known = add_fields.length || change_fields.length ? await contactFields(ctx) : [];
       const kept = fields.filter((f) => !remove_fields.includes(f.alias));
@@ -1771,14 +1932,18 @@ export default [
         mappedTo.set(m, f.alias);
       }
       const fieldsChanged = added.length || change_fields.length || submit_label;
-      const formChanged = name || description != null || published != null || message != null;
-      if (!fieldsChanged && !remove_fields.length && !formChanged) throw fail('Say what to change.');
+      const formChanged = name || description != null || published != null || message != null || redirect_url != null || category || newActions.length;
+      if (!fieldsChanged && !remove_fields.length && !formChanged && !remove_actions.length) throw fail('Say what to change.');
 
       const mkt = ctx.apps.marketing;
       if (remove_fields.length) {
         const ids = remove_fields.map((a) => byAlias(a).id);
         await mkt.call('DELETE', `/api/forms/${form_id}/fields/delete`, { query: Object.fromEntries(ids.map((id, i) => [`fields[${i}]`, id])) });
       }
+      if (remove_actions.length) {
+        await mkt.call('DELETE', `/api/forms/${form_id}/actions/delete`, { query: Object.fromEntries(remove_actions.map((id, i) => [`actions[${i}]`, id])) });
+      }
+      if (newActions.length) json.actions = newActions;
       if (fieldsChanged) {
         const notButton = kept.filter((f) => f.type !== 'button').map((f) => send.get(f.id));
         const btn = kept.filter((f) => f.type === 'button').map((f) => send.get(f.id));
@@ -1787,7 +1952,195 @@ export default [
       const saved = fieldsChanged || formChanged ? (await mkt.call('PATCH', `/api/forms/${form_id}/edit`, { json })).body.form : null;
       if (!saved) return { updated: true, ...formOut(await getForm(ctx, form_id), ctx, true) };
       const notes = aliasNotes(saved, added.map((f) => f.alias), kept.filter((f) => f.type !== 'button').length);
-      return { updated: true, ...formOut(saved, ctx, true), ...(notes.length ? { alias_notes: notes } : {}) };
+      return { updated: true, ...formOut(saved, ctx, true), ...(newActions.length ? { action_note: ACTION_NOTE } : {}), ...(notes.length ? { alias_notes: notes } : {}) };
+    },
+  },
+  {
+    name: 'marketing_list_categories', app: 'marketing', title: 'List marketing categories',
+    description: 'Categories in email marketing, for each kind of item (email, campaign, form, segment, asset, landing page; "any item" ones fit every kind).' + CATEGORY_RULE,
+    input: { properties: { kind: { type: 'string', enum: [...Object.keys(BUNDLES), 'all'], description: 'Only this kind\'s categories (with the "any item" ones). Default: all' } } },
+    async run({ kind = 'all' }, ctx) {
+      const all = await allCategories(ctx);
+      return { categories: all.filter((c) => kind === 'all' || c.bundle === BUNDLES[kind] || c.bundle === 'global').map(categoryOut) };
+    },
+  },
+  {
+    name: 'marketing_create_category', app: 'marketing', write: true, title: 'Add a marketing category',
+    description: 'Add a category for one kind of item (email, campaign, form, segment, asset, landing page), or for every kind ("all"). Returns the existing one if that kind already has a category with the name.',
+    input: {
+      properties: {
+        name: str('Category name', 190),
+        kind: { type: 'string', enum: [...Object.keys(BUNDLES), 'all'], description: 'The kind of item it is for; "all" fits every kind' },
+        description: str('What goes in it', 1000),
+        color: str('Colour as a hex code such as #2a6ebb', 7),
+      },
+      required: ['name', 'kind'],
+    },
+    async run({ name, kind, description, color }, ctx) {
+      const bundle = kind === 'all' ? 'global' : BUNDLES[kind];
+      const same = (await allCategories(ctx)).find((c) => c.bundle === bundle && String(c.title).trim().toLowerCase() === name.trim().toLowerCase());
+      if (same) return { created: false, ...categoryOut(same) };
+      if (color != null && !/^#?[0-9a-f]{6}$/i.test(color)) throw fail('color is a hex code such as #2a6ebb.');
+      const { body: b } = await ctx.apps.marketing.call('POST', '/api/categories/new', {
+        json: { title: name.trim(), bundle, isPublished: true, ...(description ? { description } : {}), ...(color ? { color: color.replace(/^#/, '').toLowerCase() } : {}) },
+      });
+      if (!b || !b.category) throw fail('Email marketing didn\'t return the new category.');
+      return { created: true, ...categoryOut(b.category) };
+    },
+  },
+  {
+    name: 'marketing_list_assets', app: 'marketing', title: 'List marketing assets',
+    description: 'Files in email marketing (assets: guides, checklists, PDFs to download), with category, size, downloads, download_url and email_token. ' + ASSET_NOTE,
+    input: { properties: { query: str('Title to search for', 100), limit: limit(200) } },
+    async run({ query, limit: n = 100 }, ctx) {
+      const { body: b } = await ctx.apps.marketing.call('GET', '/api/assets', { query: { search: query || undefined, limit: n, orderBy: 'id', orderByDir: 'ASC' } });
+      return { assets: vals(b && b.assets).map(assetOut), note: ASSET_NOTE };
+    },
+  },
+  {
+    name: 'marketing_create_asset', app: 'marketing', write: true, title: 'Add a file to marketing assets',
+    description: `Add a file to email marketing as an asset, from its https address (up to ${ASSET_MAX_MB} MB; PDF, Word, Excel, PowerPoint, images, text and other common types). `
+      + 'Files from the person\'s computer need a public address first, or are added in Email marketing under Components > Assets. Published unless published is false. ' + ASSET_NOTE + CATEGORY_RULE,
+    input: {
+      properties: {
+        title: str('Title shown in Email marketing and in downloads', 190),
+        file_url: str('The file\'s https address', 1000),
+        file_name: str('File name people get, with its extension. Default: the address\'s', 180),
+        category: categoryArg('asset'),
+        description: str('What the file is', 1000),
+        published: { type: 'boolean', description: 'Default true: its download link works at once' },
+      },
+      required: ['title', 'file_url', 'category'],
+    },
+    async run({ title, file_url, file_name, category, description, published = true }, ctx) {
+      const cat = await categoryFor(ctx, 'asset', category, false);
+      const up = await uploadAsset(ctx, file_url, file_name);
+      let b;
+      try {
+        ({ body: b } = await ctx.apps.marketing.call('POST', '/api/assets/new', {
+          json: { title: title.trim(), storageLocation: 'local', file: up.file, originalFileName: up.name, category: cat.id, isPublished: !!published, description: [description, stamp(ctx)].filter(Boolean).join('\n\n') },
+        }));
+      } catch (e) { await dropUpload(ctx, up.file); throw e; }
+      if (!b || !b.asset) { await dropUpload(ctx, up.file); throw fail('Email marketing didn\'t return the new asset.'); }
+      return { created: true, ...assetOut(b.asset), file: up.name, note: ASSET_NOTE };
+    },
+  },
+  {
+    name: 'marketing_update_asset', app: 'marketing', write: true, title: 'Change a marketing asset',
+    description: 'Change an asset\'s title, description, category or whether it is published, or replace its file from an https address. '
+      + 'Its id, download_url and download counts stay, so links already sent keep working and get the new file.',
+    input: {
+      properties: {
+        asset_id: { type: 'integer', description: 'Asset id (from marketing_list_assets)' },
+        title: str('New title', 190),
+        description: str('New description', 1000),
+        category: categoryArg('asset'),
+        published: { type: 'boolean', description: 'false stops its download link' },
+        file_url: str('https address of a new file to replace it', 1000),
+        file_name: str('With file_url: the new file\'s name, with its extension', 180),
+      },
+      required: ['asset_id'],
+    },
+    async run({ asset_id, title, description, category, published, file_url, file_name }, ctx) {
+      await getAsset(ctx, asset_id);
+      const json = {};
+      if (title) json.title = title.trim();
+      if (description != null) json.description = [description, stamp(ctx)].filter(Boolean).join('\n\n');
+      if (category) json.category = (await categoryFor(ctx, 'asset', category, false)).id;
+      if (published != null) json.isPublished = published;
+      if (file_name && !file_url) throw fail('file_name goes with file_url.');
+      if (!Object.keys(json).length && !file_url) throw fail('Say what to change.');
+      const up = file_url ? await uploadAsset(ctx, file_url, file_name) : null;
+      if (up) Object.assign(json, { storageLocation: 'local', file: up.file, originalFileName: up.name });
+      let b;
+      try {
+        ({ body: b } = await ctx.apps.marketing.call('PATCH', `/api/assets/${asset_id}/edit`, { json }));
+      } catch (e) { if (up) await dropUpload(ctx, up.file); throw e; }
+      return { updated: true, ...assetOut(b.asset), ...(up ? { file: up.name } : {}), note: ASSET_NOTE };
+    },
+  },
+  {
+    name: 'marketing_list_pages', app: 'marketing', title: 'List landing pages',
+    description: 'Landing pages in email marketing (such as a thank-you page after a form), with category, whether published, visits and url.',
+    input: { properties: { query: str('Title to search for', 100), limit: limit(200) } },
+    async run({ query, limit: n = 100 }, ctx) {
+      const { body: b } = await ctx.apps.marketing.call('GET', '/api/pages', { query: { search: query || undefined, limit: n, orderBy: 'id', orderByDir: 'ASC' } });
+      return { pages: vals(b && b.pages).map((p) => pageOut(p, ctx)) };
+    },
+  },
+  {
+    name: 'marketing_get_page', app: 'marketing', title: 'Read a landing page',
+    description: 'One landing page with its HTML. To change it, edit html and pass it to marketing_update_page.',
+    input: { properties: { page_id: { type: 'integer', description: 'Landing page id (from marketing_list_pages)' } }, required: ['page_id'] },
+    async run({ page_id }, ctx) {
+      return pageOut(await getPage(ctx, page_id), ctx, true);
+    },
+  },
+  {
+    name: 'marketing_create_page', app: 'marketing', write: true, title: 'Create a landing page',
+    description: 'Create a landing page from a full HTML document (<!doctype html> ... </html>), at https://<marketing host>/<alias>. '
+      + 'Published unless published is false, so anyone with the address can open it. Returns the existing page if the alias is taken. ' + PAGE_NOTE + CATEGORY_RULE,
+    input: {
+      properties: {
+        title: str('Page title, shown in Email marketing', 190),
+        alias: str('The address after the host: lowercase letters, digits and -. Default: from the title', 100),
+        html: str('The whole page as an HTML document', 300000),
+        category: categoryArg('page'),
+        meta_description: str('Search and share description', 300),
+        no_index: { type: 'boolean', description: 'Ask search engines not to list it (for thank-you pages). Default false' },
+        published: { type: 'boolean', description: 'Default true' },
+      },
+      required: ['title', 'html', 'category'],
+    },
+    async run({ title, alias, html: page, category, meta_description, no_index = false, published = true }, ctx) {
+      if (!HTML_DOC.test(page)) throw fail('Give the whole page as an HTML document, from <!doctype html> to </html>.');
+      const a = alias != null ? alias.trim() : String(title).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 100);
+      if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(a)) throw fail('alias has only lowercase letters, digits and single dashes.');
+      const { body: found } = await ctx.apps.marketing.call('GET', '/api/pages', { query: { search: a, limit: 50 } });
+      const same = vals(found && found.pages).find((p) => p.alias === a);
+      if (same) return { created: false, ...pageOut(same, ctx), note: 'A page with this alias exists; use marketing_update_page to change it.' };
+      const cat = await categoryFor(ctx, 'page', category, false);
+      const { body: b } = await ctx.apps.marketing.call('POST', '/api/pages/new', {
+        json: {
+          title: title.trim(), alias: a, template: 'mautic_code_mode', customHtml: page, category: cat.id, isPublished: !!published,
+          noIndex: !!no_index, ...(meta_description ? { metaDescription: meta_description } : {}),
+        },
+      });
+      if (!b || !b.page) throw fail('Email marketing didn\'t return the new page.');
+      return { created: true, ...pageOut(b.page, ctx), note: PAGE_NOTE };
+    },
+  },
+  {
+    name: 'marketing_update_page', app: 'marketing', write: true, title: 'Change a landing page',
+    description: 'Change a landing page\'s title, HTML, category, description, search listing or whether it is published. Its address (alias) stays, so links keep working. '
+      + 'To edit the HTML, start from marketing_get_page.',
+    input: {
+      properties: {
+        page_id: { type: 'integer', description: 'Landing page id (from marketing_list_pages)' },
+        title: str('New title', 190),
+        html: str('The whole page as an HTML document', 300000),
+        category: categoryArg('page'),
+        meta_description: str('Search and share description', 300),
+        no_index: { type: 'boolean', description: 'Ask search engines not to list it' },
+        published: { type: 'boolean', description: 'false takes it offline' },
+      },
+      required: ['page_id'],
+    },
+    async run({ page_id, title, html: page, category, meta_description, no_index, published }, ctx) {
+      await getPage(ctx, page_id);
+      const json = {};
+      if (title) json.title = title.trim();
+      if (page != null) {
+        if (!HTML_DOC.test(page)) throw fail('Give the whole page as an HTML document, from <!doctype html> to </html>.');
+        Object.assign(json, { customHtml: page, template: 'mautic_code_mode' });
+      }
+      if (category) json.category = (await categoryFor(ctx, 'page', category, false)).id;
+      if (meta_description != null) json.metaDescription = meta_description;
+      if (no_index != null) json.noIndex = no_index;
+      if (published != null) json.isPublished = published;
+      if (!Object.keys(json).length) throw fail('Say what to change.');
+      const { body: b } = await ctx.apps.marketing.call('PATCH', `/api/pages/${page_id}/edit`, { json });
+      return { updated: true, ...pageOut(b.page, ctx), note: PAGE_NOTE };
     },
   },
   {
@@ -1822,8 +2175,8 @@ export default [
     description: 'Save an email, unpublished: someone checks and publishes it in Email marketing. Without segment_ids it is a template email for campaigns; '
       + 'with segment_ids it is a segment email, one send to those segments, which can start at a set time (send_at). '
       + SEGMENT_NOTE + ' An unsubscribe link is added if the body has none. It gets a plain-text part built from the body, and a sender (from_name, from_address).'
-      + ADDRESS_RULE,
-    input: { properties: EMAIL_INPUT, required: ['name', 'subject'] },
+      + ADDRESS_RULE + CATEGORY_RULE,
+    input: { properties: EMAIL_INPUT, required: ['name', 'subject', 'category'] },
     async run(a, ctx) {
       const customHtml = body(a);
       if (!customHtml) throw fail('Give the body as text or HTML.');
@@ -1833,13 +2186,13 @@ export default [
       }
       const publishUp = sendAt(a, ctx);
       const lists = segment ? await segmentIds(ctx, a.segment_ids) : undefined;
-      const cat = a.category ? await categoryFor(ctx, 'email', a.category) : null;
+      const cat = await categoryFor(ctx, 'email', a.category, false);
       const sender = await senderFor(ctx, a);
       const { body: b } = await ctx.apps.marketing.call('POST', '/api/emails/new', {
         json: {
           name: a.name, subject: a.subject, preheaderText: a.preheader, customHtml, plainText: emailText(customHtml), ...sender,
           emailType: segment ? 'list' : 'template', isPublished: false,
-          ...(segment ? { lists } : {}), ...(publishUp ? { publishUp } : {}), ...(cat ? { category: cat.id } : {}),
+          ...(segment ? { lists } : {}), ...(publishUp ? { publishUp } : {}), category: cat.id,
         },
       });
       const note = addressNote(customHtml, ctx);
@@ -1868,7 +2221,7 @@ export default [
       if (a.preheader !== undefined) json.preheaderText = a.preheader;
       const customHtml = body(a);
       if (customHtml) json.customHtml = customHtml;
-      if (a.category) json.category = (await categoryFor(ctx, 'email', a.category))?.id ?? null;
+      if (a.category) json.category = (await categoryFor(ctx, 'email', a.category, false)).id;
       if ([a.segment_ids, a.send_at, a.time_zone].some((x) => x != null)) {
         if (e.emailType !== 'list') throw fail('That is a template email for campaigns: it has no segments or send time. A campaign email goes out when its step runs.');
         const publishUp = sendAt(a, ctx);

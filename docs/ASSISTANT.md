@@ -71,7 +71,7 @@ Tools show only for apps the person has in People. **Bold** ones change somethin
 | Sign | `sign_list_templates`, `sign_list_documents`, **`sign_create_draft`** |
 | Projects | `projects_list`, `projects_search_issues`, `projects_get_issue`, **`projects_create_issue`**, **`projects_comment`**, **`projects_add_link`**, **`projects_set_state`**, **`projects_update_issue`** (title, description, priority, due date, assignees and labels by name) |
 | Chat | `chat_list_channels`, `chat_read_channel` (your channels only), **`chat_post`** (as the Assistant bot, saying it's from you) |
-| Email marketing | Contacts, segments, emails, campaigns, forms and contact fields: see [Email marketing tools](#email-marketing-tools) below |
+| Email marketing | Contacts, segments, emails, campaigns, forms, assets (files to download), landing pages, categories and contact fields: see [Email marketing tools](#email-marketing-tools) below |
 | Tables | `tables_list`, `tables_describe`, `tables_find_records`, **`tables_add_record`**, **`tables_update_record`**, **`tables_create_table`**, **`tables_add_field`**, **`tables_update_field`** (name and description), **`tables_add_choices`**. Anyone in the Tables space can read; Owners, Creators and Editors can add and change records; Owners and Creators can make tables and add or change fields. No tool deletes records, fields or tables, or changes a field's type |
 | Links (`links` profile) | `links_find`, `links_stats` (clicks by day, site and country, for a link or a tag such as a campaign), `links_qr` (a PNG QR image), **`links_create`** (optional custom code, title and tags), **`links_update`** (destination, title or tags; the short link stays) |
 | Status page | `status_current`, `status_incidents`; status page admins: **`status_create_incident`**, **`status_update_incident`** |
@@ -112,10 +112,10 @@ Tools show only for apps the person has in People. **Bold** ones change somethin
 
 **Segments:**
 - **`marketing_add_to_segment`**.
-- **`marketing_create_segment`**: no filters, only the contacts added to it.
+- **`marketing_create_segment`**: no filters, only the contacts added to it, in a category.
 
 **Emails:**
-- **`marketing_create_email`**: a template email for campaigns, or a segment email for the segments you name, optionally with a send time (see [Send times in Email marketing](#send-times-in-email-marketing)).
+- **`marketing_create_email`**: a template email for campaigns, or a segment email for the segments you name, optionally with a send time (see [Send times in Email marketing](#send-times-in-email-marketing)), in a category.
 - **`marketing_update_email`**: unpublished emails only.
 - Both set the email's plain-text version from its body. Both give it a sender when it has none: the name and address you say, or else those of the newest email sent as the signed-in person, or of the newest email with a sender.
 - These two and `marketing_get_email` flag a postal address in the body that the `{unsubscribe_text}` footer would repeat. They compare with the footer text `scripts/setup-mautic.sh` copies to the assistant, so re-run it after changing the footer in Email marketing.
@@ -123,7 +123,8 @@ Tools show only for apps the person has in People. **Bold** ones change somethin
 **Campaigns:**
 - **`marketing_create_campaign`**: saved inactive. A segment, then emails with waits in days or set dates, optionally held to certain hours and days. Claude asks whether it's cold outreach and, if so, puts it in the "Daily limit" category.
 - **`marketing_update_campaign`**: name, description, category.
-- **`marketing_set_campaign_daily_limit`**: puts a campaign in the "Daily limit" category, or takes it out.
+- A new campaign goes in a category: the one you name, or "Daily limit" for cold outreach.
+- **`marketing_set_campaign_daily_limit`**: puts a campaign in the "Daily limit" category, or moves it out to the category you name.
 - **`marketing_add_campaign_followup`** (inactive campaigns): another email a number of days after one of its emails is sent, or for people who clicked, or didn't click, it. Each email once per campaign.
 - **`marketing_add_campaign_task`** (inactive campaigns): a CRM task for each contact who reaches the step (see [CRM tasks from a campaign](#crm-tasks-from-a-campaign)).
 - **`marketing_update_campaign_step`** (inactive campaigns): a step's wait or date, its hours and days, its email, or a task step's title, details, due days and assignee.
@@ -137,12 +138,27 @@ Tools show only for apps the person has in People. **Bold** ones change somethin
 
 **Forms:**
 - `marketing_list_forms`, `marketing_get_form`: each form's id, alias, fields in order (alias, type, label, required, the contact field it saves to, choices), actions, what happens after a submit, and its `submit_url`.
-- **`marketing_create_form`**: a standalone form. Each field is text, textarea, email, tel, number, url, date, select, checkboxes, radio or hidden, and can be required, save to a contact field, and have choices, a default value, help text and a placeholder. An email field saves to the contact's email unless told otherwise. A select saved to a contact field with choices uses that field's choices. A submit button is added last. After a submit the form shows the message given, or goes back to the page. It's published unless you say otherwise, so it takes submissions at once. A form with the same name is returned instead of made again.
-- **`marketing_update_form`**: name, description, message, submit button text, published; add fields (before the submit button), change fields by alias, or remove fields. A field's alias and type aren't changed. To change a type, remove the field and add it again; its past answers are deleted with it. Actions set up in Email marketing are kept.
+- **`marketing_create_form`**: a standalone form, in a category, with any actions. Each field is text, textarea, email, tel, number, url, date, select, checkboxes, radio or hidden, and can be required, save to a contact field, and have choices, a default value, help text and a placeholder. An email field saves to the contact's email unless told otherwise. A select saved to a contact field with choices uses that field's choices. A submit button is added last. After a submit the form shows the message given, or goes back to the page. It's published unless you say otherwise, so it takes submissions at once. A form with the same name is returned instead of made again.
+- **`marketing_update_form`**: name, description, category, message or redirect address, submit button text, published; add fields (before the submit button), change fields by alias, or remove fields; add actions or remove them by id. A field's alias and type aren't changed. To change a type, remove the field and add it again; its past answers are deleted with it. Actions it doesn't remove are kept.
+- After a submit a form shows a message, goes to an https address (such as a landing page), or goes back to the page.
+- Form actions, run on every submission in order: send a template email to the person who sent the form (only while that email is published; it goes even to people marked Do Not Contact, since they asked), add them to a segment, or start a file download (an asset).
 - A website posts to `https://<marketing host>/form/submit?formId=<id>` with `mauticform[formId]` and each field as `mauticform[<alias>]`. If Email marketing renames an alias (a reserved word such as `order` becomes `f_order`), the result says so.
 - Contact fields a form saves to must exist first: add them with `marketing_create_field`.
 
-**Categories:** campaigns and emails take a category by name. Categories are made in Email marketing (Settings > Categories), except "Daily limit", which Claude makes the first time it's needed. Campaigns in "Daily limit" take at most the number of new contacts a day set in Email marketing under Configuration > Campaign Settings > Daily Limit for New Contacts.
+**Assets (files to download):**
+- `marketing_list_assets`: each asset's id, title, category, file type and size, downloads, `download_url` and `email_token`.
+- **`marketing_create_asset`**: downloads a file from an https address (up to 50 MB: PDF, Word, Excel, PowerPoint, images, text and other common types) and adds it as an asset, in a category. It's published unless you say otherwise. People get the file under the name you give, or the address's file name. A file on your computer needs a public address first, or is added in Email marketing under Components > Assets.
+- **`marketing_update_asset`**: title, description, category, published, or a new file from an https address. The asset keeps its id, link and download counts, so links already sent get the new file. The replaced file stays in Email marketing's file folder.
+- Link `download_url`, or put `email_token` (`{assetlink=<id>}`) in an email or landing page, so each download counts in Email marketing, and against the contact when it comes from an email or a known visitor. Add `?stream=1` to open the file in the browser instead of saving it.
+
+**Landing pages:**
+- `marketing_list_pages`, `marketing_get_page` (with its HTML): title, alias, category, published, visits and `url` (`https://<marketing host>/<alias>`).
+- **`marketing_create_page`**: a whole HTML document (`<!doctype html>` to `</html>`) saved in code mode, at its alias, in a category; optionally kept out of search engines (for thank-you pages). It's published unless you say otherwise. A page with the same alias is returned instead of made again.
+- **`marketing_update_page`**: title, HTML, category, description, search listing, published. The alias stays, so links keep working.
+
+**Categories:**
+- Every new email, campaign, form, segment, asset and landing page goes in a category. `marketing_list_categories` lists them by kind, with the ones for any kind of item. **`marketing_create_category`** adds one for one kind, or for every kind, with an optional description and colour; one with the same name and kind is returned instead of made again.
+- Campaigns in "Daily limit" take at most the number of new contacts a day set in Email marketing under Configuration > Campaign Settings > Daily Limit for New Contacts. Claude makes that category the first time it's needed.
 
 ## Send times in Email marketing
 

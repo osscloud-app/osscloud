@@ -28,15 +28,15 @@ const ENV = {
 const ALL = ['app-assistant', 'app-crm', 'app-helpdesk', 'app-booking', 'app-invoice', 'app-sign', 'app-pm', 'app-chat', 'app-marketing', 'app-status'];
 
 function setup(routes, groups = ALL, env = ENV, fetch = undefined) {
-  const req = fakeRequest(routes);
+  const req = fakeRequest({ 'GET /api/categories': CATEGORIES, ...routes });
   const apps = makeApps(env, req, { fetch });
   const u = user(groups);
   const can = access(groups);
   const tools = visible(can, apps);
-  const run = (name, args = {}) => {
+  const run = (name, args = {}, extra = {}) => {
     const t = tools.find((x) => x.name === name);
     if (!t) throw new Error(`${name} isn't visible`);
-    return t.run(args, { user: u, can, apps });
+    return t.run(args, { user: u, can, apps, ...extra });
   };
   return { req, run, tools: tools.map((t) => t.name) };
 }
@@ -372,13 +372,13 @@ test('marketing_create_segment makes a manual segment, or returns one with the s
     'GET /api/segments': ({ query }) => ({ lists: query.search === 'Partners' ? { 3: { id: 3, name: 'partners', isPublished: true } } : {} }),
     'POST /api/segments/new': ({ body }) => ({ list: { id: 9, name: body.name, isPublished: true } }),
   });
-  const again = await run('marketing_create_segment', { name: 'Partners' });
+  const again = await run('marketing_create_segment', { category: 'Lists', name: 'Partners' });
   assert.deepEqual([again.created, again.id], [false, 3]);
   assert.equal(last(req, 'POST /api/segments/new'), undefined);
-  const r = await run('marketing_create_segment', { name: 'Resellers', description: 'Spring outreach' });
-  assert.deepEqual([r.created, r.id], [true, 9]);
+  const r = await run('marketing_create_segment', { category: 'Lists', name: 'Resellers', description: 'Spring outreach' });
+  assert.deepEqual([r.created, r.id, r.category], [true, 9, 'Lists']);
   const sent = last(req, 'POST /api/segments/new').body;
-  assert.deepEqual(sent.filters, []);
+  assert.deepEqual([sent.filters, sent.category], [[], 8]);
   assert.match(sent.description, /Spring outreach\n\nvia Claude for Jane Doe/);
 });
 
@@ -430,11 +430,11 @@ test('marketing_create_form: fields saved to contact fields, a submit button las
     'GET /api/forms': ({ query }) => ({ forms: query.search === 'Contact us' ? { 4: { id: 4, name: 'contact us', isPublished: true, fields: [] } } : {} }),
     'POST /api/forms/new': ({ body }) => ({ form: { id: 7, ...body, alias: 'quote', fields: body.fields.map((f, i) => ({ ...f, id: i + 1, order: i + 1, alias: f.alias === 'order' ? 'f_order' : f.alias })), actions: [] } }),
   });
-  const existing = await run('marketing_create_form', { name: 'Contact us', fields: [{ label: 'Email', type: 'email' }] });
+  const existing = await run('marketing_create_form', { category: 'Website forms', name: 'Contact us', fields: [{ label: 'Email', type: 'email' }] });
   assert.deepEqual([existing.created, existing.id], [false, 4]);
   assert.equal(last(req, 'POST /api/forms/new'), undefined);
 
-  const r = await run('marketing_create_form', {
+  const r = await run('marketing_create_form', { category: 'Website forms',
     name: 'Quote', message: 'Thanks!', submit_label: 'Send',
     fields: [
       { label: 'Your email', type: 'email', required: true },
@@ -460,10 +460,10 @@ test('marketing_create_form: fields saved to contact fields, a submit button las
   assert.equal(r.fields[1].options, 'the contact field\'s (company_size)');
   assert.match(r.alias_notes[0], /saved "order" as "f_order".*mauticform\[f_order\]/);
 
-  await assert.rejects(run('marketing_create_form', { name: 'B', fields: [{ label: 'A', contact_field: 'nope' }] }), /No contact field "nope"/);
-  await assert.rejects(run('marketing_create_form', { name: 'B', fields: [{ label: 'A', contact_field: 'email' }, { label: 'B', type: 'email' }] }), /both save to email/);
-  await assert.rejects(run('marketing_create_form', { name: 'B', fields: [{ label: 'Colour', type: 'select' }] }), /give its options/);
-  await assert.rejects(run('marketing_create_form', { name: 'B', fields: [{ label: 'A', type: 'text', options: [{ value: 'x' }] }] }), /options go with select/);
+  await assert.rejects(run('marketing_create_form', { category: 'Website forms', name: 'B', fields: [{ label: 'A', contact_field: 'nope' }] }), /No contact field "nope"/);
+  await assert.rejects(run('marketing_create_form', { category: 'Website forms', name: 'B', fields: [{ label: 'A', contact_field: 'email' }, { label: 'B', type: 'email' }] }), /both save to email/);
+  await assert.rejects(run('marketing_create_form', { category: 'Website forms', name: 'B', fields: [{ label: 'Colour', type: 'select' }] }), /give its options/);
+  await assert.rejects(run('marketing_create_form', { category: 'Website forms', name: 'B', fields: [{ label: 'A', type: 'text', options: [{ value: 'x' }] }] }), /options go with select/);
 });
 
 test('marketing_update_form: removes first, sends every kept field in order with new ones before the button, keeps the message', async () => {
@@ -509,18 +509,146 @@ test('marketing_update_form: removes first, sends every kept field in order with
   await assert.rejects(run('marketing_get_form', { form_id: 5 }), /No form with id 5/);
 });
 
+test('marketing categories: listed by kind with the "any item" ones, made once per kind and name', async () => {
+  const { req, run } = setup({ 'POST /api/categories/new': ({ body }) => ({ category: { id: 20, ...body } }) });
+  const forms = await run('marketing_list_categories', { kind: 'form' });
+  assert.deepEqual(forms.categories.map((c) => [c.name, c.kind]), [['Everything', 'any item'], ['Website forms', 'form']]);
+  assert.equal((await run('marketing_list_categories')).categories.length, 8);
+  const same = await run('marketing_create_category', { name: 'website forms', kind: 'form' });
+  assert.deepEqual([same.created, same.id], [false, 10]);
+  assert.equal(last(req, 'POST /api/categories/new'), undefined);
+  const r = await run('marketing_create_category', { name: 'Spring guides', kind: 'page', color: '#F2B705', description: 'Guide pages' });
+  assert.deepEqual(last(req, 'POST /api/categories/new').body, { title: 'Spring guides', bundle: 'page', isPublished: true, description: 'Guide pages', color: 'f2b705' });
+  assert.deepEqual([r.created, r.kind, r.color], [true, 'landing page', '#f2b705']);
+  await run('marketing_create_category', { name: 'Shared', kind: 'all' });
+  assert.equal(last(req, 'POST /api/categories/new').body.bundle, 'global');
+  await assert.rejects(run('marketing_create_category', { name: 'X', kind: 'form', color: 'yellow' }), /hex code/);
+});
+
+test('marketing_create_asset: downloads the file, uploads it to the media folder, makes the asset with its name and category', async () => {
+  const pdf = Buffer.from('%PDF-1.7 test');
+  const got = [];
+  const fetchPublic = async (url, o) => { got.push([url, o.maxBytes]); return { buffer: pdf, type: 'application/pdf', name: 'guide.pdf' }; };
+  let fail = false;
+  const { req, run } = setup({
+    'POST /api/files/media/new': () => ({ file: { name: 'abc123.pdf' } }),
+    'DELETE /api/files/media/abc123.pdf/delete': () => ({ success: true }),
+    'POST /api/assets/new': ({ body }) => (fail ? { status: 400, body: { errors: [{ message: 'bad' }] } }
+      : { asset: { id: 3, ...body, category: { id: body.category, title: 'Guides' }, extension: 'pdf', size: 2048, downloadUrl: 'https://mkt.acme.test/asset/u-1', downloadCount: 0 } }),
+    'GET /api/assets/3': () => ({ asset: { id: 3, title: 'Guide' } }),
+    'PATCH /api/assets/3/edit': ({ body }) => ({ asset: { id: 3, title: 'Guide', ...body, downloadUrl: 'https://mkt.acme.test/asset/u-1' } }),
+  });
+  const r = await run('marketing_create_asset', { title: 'Spring guide', file_url: 'https://files.example.com/g.pdf', file_name: 'spring-guide.pdf', category: 'guides' }, { fetchPublic });
+  assert.deepEqual(got[0], ['https://files.example.com/g.pdf', 50 * 1024 * 1024]);
+  const up = last(req, 'POST /api/files/media/new');
+  assert.match(up.headers['Content-Type'], /^multipart\/form-data; boundary=/);
+  assert.match(up.body.toString(), /name="file"; filename="spring-guide.pdf"\r\nContent-Type: application\/pdf\r\n\r\n%PDF-1.7 test/);
+  const sent = last(req, 'POST /api/assets/new').body;
+  assert.deepEqual(omit(sent, 'description'), { title: 'Spring guide', storageLocation: 'local', file: 'abc123.pdf', originalFileName: 'spring-guide.pdf', category: 11, isPublished: true });
+  assert.match(sent.description, /via Claude for Jane Doe/);
+  assert.deepEqual([r.created, r.id, r.category, r.file, r.download_url, r.email_token, r.size_kb], [true, 3, 'Guides', 'spring-guide.pdf', 'https://mkt.acme.test/asset/u-1', '{assetlink=3}', 2]);
+
+  fail = true;
+  await assert.rejects(run('marketing_create_asset', { title: 'X', file_url: 'https://files.example.com/g.pdf', category: 'Guides' }, { fetchPublic }));
+  assert.ok(last(req, 'DELETE /api/files/media/abc123.pdf/delete'), 'the uploaded file is removed when the asset is refused');
+  const exe = async () => ({ buffer: pdf, type: 'application/octet-stream', name: 'tool.exe' });
+  await assert.rejects(run('marketing_create_asset', { title: 'X', file_url: 'https://files.example.com/tool.exe', category: 'Guides' }, { fetchPublic: exe }), /these file types.*That file is exe/);
+  await assert.rejects(run('marketing_create_asset', { title: 'X', file_url: 'https://files.example.com/g.pdf', category: 'Website forms' }, { fetchPublic }), /No asset category called "Website forms"/);
+  await assert.rejects(run('marketing_create_asset', { title: 'X', file_url: 'https://files.example.com/g.pdf' }, { fetchPublic }), /Give an asset category/);
+
+  fail = false;
+  const u = await run('marketing_update_asset', { asset_id: 3, file_url: 'https://files.example.com/g2.pdf', category: 'Everything' }, { fetchPublic });
+  assert.deepEqual(last(req, 'PATCH /api/assets/3/edit').body, { category: 6, storageLocation: 'local', file: 'abc123.pdf', originalFileName: 'guide.pdf' });
+  assert.deepEqual([u.updated, u.file], [true, 'guide.pdf']);
+  await run('marketing_update_asset', { asset_id: 3, published: false });
+  assert.deepEqual(last(req, 'PATCH /api/assets/3/edit').body, { isPublished: false });
+  await assert.rejects(run('marketing_update_asset', { asset_id: 3 }), /Say what to change/);
+  await assert.rejects(run('marketing_update_asset', { asset_id: 3, file_name: 'a.pdf' }), /file_name goes with file_url/);
+});
+
+test('landing pages: a whole HTML document in code mode at its alias, made once per alias, changed without moving it', async () => {
+  const doc = '<!doctype html><html><head><title>Thanks</title></head><body><a href="{assetlink=3}">Download</a></body></html>';
+  const { req, run } = setup({
+    'GET /api/pages': ({ query }) => ({ pages: query.search === 'thanks' ? { 2: { id: 2, title: 'Thanks', alias: 'thanks', isPublished: true } } : {} }),
+    'POST /api/pages/new': ({ body }) => ({ page: { id: 5, ...body, category: { id: body.category, title: 'Thank-you pages' } } }),
+    'GET /api/pages/5': () => ({ page: { id: 5, title: 'Guide thanks', alias: 'guide-thanks', customHtml: doc } }),
+    'PATCH /api/pages/5/edit': ({ body }) => ({ page: { id: 5, alias: 'guide-thanks', title: 'Guide thanks', ...body } }),
+  });
+  const taken = await run('marketing_create_page', { title: 'Thanks', html: doc, category: 'Thank-you pages' });
+  assert.deepEqual([taken.created, taken.id, taken.url], [false, 2, 'https://mkt.acme.test/thanks']);
+  const r = await run('marketing_create_page', { title: 'Guide thanks!', html: doc, category: 'thank-you', no_index: true, meta_description: 'Your download' });
+  assert.deepEqual(last(req, 'POST /api/pages/new').body, {
+    title: 'Guide thanks!', alias: 'guide-thanks', template: 'mautic_code_mode', customHtml: doc, category: 12, isPublished: true, noIndex: true, metaDescription: 'Your download',
+  });
+  assert.deepEqual([r.created, r.url, r.category], [true, 'https://mkt.acme.test/guide-thanks', 'Thank-you pages']);
+  await assert.rejects(run('marketing_create_page', { title: 'X', html: '<p>Hi</p>', category: 'Thank-you pages' }), /whole page as an HTML document/);
+  await assert.rejects(run('marketing_create_page', { title: 'X', alias: 'Bad Alias', html: doc, category: 'Thank-you pages' }), /lowercase letters, digits and single dashes/);
+
+  assert.equal((await run('marketing_get_page', { page_id: 5 })).html, doc);
+  await run('marketing_update_page', { page_id: 5, html: doc.replace('Download', 'Get it'), published: false });
+  assert.deepEqual(last(req, 'PATCH /api/pages/5/edit').body, { customHtml: doc.replace('Download', 'Get it'), template: 'mautic_code_mode', isPublished: false });
+  await assert.rejects(run('marketing_update_page', { page_id: 5 }), /Say what to change/);
+});
+
+test('form actions and redirects: email, segment and download actions are checked and added, removed by id, and a redirect replaces the message', async () => {
+  let form = { id: 5, name: 'Guide', isPublished: true, postAction: 'message', postActionProperty: 'Thanks!', fields: [
+    { id: 11, alias: 'email', label: 'Email', type: 'email', order: 1, mappedObject: 'contact', mappedField: 'email' },
+    { id: 13, alias: 'submit', label: 'Submit', type: 'button', order: 2 },
+  ], actions: [{ id: 30, name: 'Old', type: 'email.send.lead', order: 1, properties: { email: 7 } }] };
+  const { req, run } = setup({
+    'GET /api/fields/contact': CONTACT_FIELDS,
+    'GET /api/forms': () => ({ forms: {} }),
+    'POST /api/forms/new': ({ body }) => ({ form: { id: 9, ...body, fields: body.fields.map((f, i) => ({ ...f, id: i + 1, order: i + 1 })), actions: (body.actions || []).map((a, i) => ({ ...a, id: 40 + i })), category: { id: body.category, title: 'Website forms' } } }),
+    'GET /api/forms/5': () => ({ form }),
+    'DELETE /api/forms/5/actions/delete': () => ({ form }),
+    'PATCH /api/forms/5/edit': ({ body }) => { form = { ...form, ...body, actions: [...form.actions, ...(body.actions || []).map((a, i) => ({ ...a, id: 50 + i }))] }; return { form }; },
+    'GET /api/emails/7': () => ({ email: { id: 7, name: 'Guides: Spring', emailType: 'template' } }),
+    'GET /api/emails/8': () => ({ email: { id: 8, name: 'Blast', emailType: 'list' } }),
+    'GET /api/segments/4': () => ({ list: { id: 4, name: 'Guide downloads' } }),
+    'GET /api/assets/3': () => ({ asset: { id: 3, title: 'Spring guide' } }),
+  });
+  const r = await run('marketing_create_form', {
+    name: 'Guide', category: 'Website forms', redirect_url: 'https://mkt.acme.test/guide-thanks',
+    fields: [{ label: 'Email', type: 'email' }],
+    actions: [{ type: 'send_email', email_id: 7 }, { type: 'add_to_segment', segment_id: 4 }, { type: 'download_asset', asset_id: 3 }],
+  });
+  const sent = last(req, 'POST /api/forms/new').body;
+  assert.deepEqual([sent.postAction, sent.postActionProperty, sent.category], ['redirect', 'https://mkt.acme.test/guide-thanks', 10]);
+  assert.deepEqual(sent.actions, [
+    { name: 'Send email: Guides: Spring', type: 'email.send.lead', order: 1, properties: { email: 7 } },
+    { name: 'Add to segment: Guide downloads', type: 'lead.changelist', order: 2, properties: { addToLists: [4], removeFromLists: [] } },
+    { name: 'Download: Spring guide', type: 'asset.download', order: 3, properties: { asset: 3 } },
+  ]);
+  assert.deepEqual(r.actions.map((a) => [a.type, a.email_id ?? a.segment_ids ?? a.asset_id]), [['send_email', 7], ['add_to_segment', [4]], ['download_asset', 3]]);
+  assert.match(r.after_submit, /goes to https:\/\/mkt.acme.test\/guide-thanks/);
+  assert.match(r.action_note, /only while its email is published/);
+  await assert.rejects(run('marketing_create_form', { name: 'X', category: 'Website forms', fields: [{ label: 'Email', type: 'email' }], actions: [{ type: 'send_email', email_id: 8 }] }), /segment email/);
+  await assert.rejects(run('marketing_create_form', { name: 'X', category: 'Website forms', fields: [{ label: 'Email', type: 'email' }], message: 'Hi', redirect_url: 'https://a.example' }), /not both/);
+  await assert.rejects(run('marketing_create_form', { name: 'X', category: 'Website forms', fields: [{ label: 'Email', type: 'email' }], redirect_url: 'http://a.example' }), /https/);
+  await assert.rejects(run('marketing_create_form', { name: 'X', fields: [{ label: 'Email', type: 'email' }] }), /Give a form category/);
+
+  await run('marketing_update_form', { form_id: 5, remove_actions: [30], add_actions: [{ type: 'add_to_segment', segment_id: 4, name: 'Into the list' }], redirect_url: 'https://mkt.acme.test/thanks', category: 'everything' });
+  assert.deepEqual(last(req, 'DELETE /api/forms/5/actions/delete').query, { 'actions[0]': '30' });
+  const patch = last(req, 'PATCH /api/forms/5/edit').body;
+  assert.deepEqual([patch.postAction, patch.postActionProperty, patch.category, patch.fields], ['redirect', 'https://mkt.acme.test/thanks', 6, undefined]);
+  assert.deepEqual(patch.actions, [{ name: 'Into the list', type: 'lead.changelist', order: 1, properties: { addToLists: [4], removeFromLists: [] } }]);
+  await run('marketing_update_form', { form_id: 5, name: 'Guide 2' });
+  assert.deepEqual([last(req, 'PATCH /api/forms/5/edit').body.postAction, last(req, 'PATCH /api/forms/5/edit').body.actions], ['redirect', undefined]);
+  await assert.rejects(run('marketing_update_form', { form_id: 5, remove_actions: [99] }), /No action 99 on this form/);
+});
+
 test('marketing_create_email saves an unpublished template with an unsubscribe link', async () => {
   const { req, run } = setup({ ...SENT_AS, 'POST /api/emails/new': ({ body }) => ({ email: { id: 7, ...body } }) });
-  const r = await run('marketing_create_email', { name: 'Intro', subject: 'Hello', body: 'Hi <there>\n\nBye' });
+  const r = await run('marketing_create_email', { category: 'Newsletters', name: 'Intro', subject: 'Hello', body: 'Hi <there>\n\nBye' });
   assert.deepEqual([r.saved, r.id, r.published], [true, 7, false]);
   const sent = last(req, 'POST /api/emails/new').body;
   assert.deepEqual([sent.emailType, sent.isPublished], ['template', false]);
   assert.match(sent.customHtml, /<p>Hi &lt;there&gt;<\/p><p>Bye<\/p><p>\{unsubscribe_text\}<\/p><\/body>/);
-  const own = await run('marketing_create_email', { name: 'B', subject: 'S', body_html: '<p>x {unsubscribe_url}</p>' });
+  const own = await run('marketing_create_email', { category: 'Newsletters', name: 'B', subject: 'S', body_html: '<p>x {unsubscribe_url}</p>' });
   assert.equal(own.id, 7);
   assert.equal(last(req, 'POST /api/emails/new').body.customHtml, '<p>x {unsubscribe_url}</p>');
-  await assert.rejects(run('marketing_create_email', { name: 'C', subject: 'S' }), /text or HTML/);
-  await assert.rejects(run('marketing_create_email', { name: 'C', subject: 'S', body: 'a', body_html: '<p>b</p>' }), /not both/);
+  await assert.rejects(run('marketing_create_email', { category: 'Newsletters', name: 'C', subject: 'S' }), /text or HTML/);
+  await assert.rejects(run('marketing_create_email', { category: 'Newsletters', name: 'C', subject: 'S', body: 'a', body_html: '<p>b</p>' }), /not both/);
 });
 
 test('marketing_create_email sets a plain-text part and a sender', async () => {
@@ -533,7 +661,7 @@ test('marketing_create_email sets a plain-text part and a sender', async () => {
     'GET /api/emails': () => ({ emails }),
     'POST /api/emails/new': ({ body }) => ({ email: { id: 7, ...body } }),
   });
-  const r = await run('marketing_create_email', {
+  const r = await run('marketing_create_email', { category: 'Newsletters',
     name: 'Intro', subject: 'Hello',
     body_html: '<p>Hi &amp; welcome,</p><ul>\n<li>One</li>\n<li>Two</li>\n</ul><p>See <a href="https://acme.example/tour">the tour</a> or '
       + '<a href="mailto:jane@acme.example">jane@acme.example</a>.</p><p>Jane<br>Acme<br>{unsubscribe_text}</p>',
@@ -544,15 +672,15 @@ test('marketing_create_email sets a plain-text part and a sender', async () => {
   assert.equal(r.from, 'Jane Doe <jane@mail.acme.example>');
   assert.equal(r.sender_note, undefined);
 
-  await run('marketing_create_email', { name: 'B', subject: 'S', body: 'x', from_name: 'Acme Team' });
-  assert.deepEqual(omit(last(req, 'POST /api/emails/new').body, 'name', 'subject', 'customHtml', 'plainText', 'emailType', 'isPublished', 'preheaderText'),
+  await run('marketing_create_email', { category: 'Newsletters', name: 'B', subject: 'S', body: 'x', from_name: 'Acme Team' });
+  assert.deepEqual(omit(last(req, 'POST /api/emails/new').body, 'name', 'subject', 'customHtml', 'plainText', 'emailType', 'isPublished', 'preheaderText', 'category'),
     { fromName: 'Acme Team', fromAddress: 'sam@mail.acme.example' });
-  await run('marketing_create_email', { name: 'B', subject: 'S', body: 'x', from_name: 'Acme', from_address: 'team@mail.acme.example' });
+  await run('marketing_create_email', { category: 'Newsletters', name: 'B', subject: 'S', body: 'x', from_name: 'Acme', from_address: 'team@mail.acme.example' });
   assert.equal(last(req, 'POST /api/emails/new').body.fromAddress, 'team@mail.acme.example');
-  await assert.rejects(run('marketing_create_email', { name: 'B', subject: 'S', body: 'x', from_address: 'nope' }), /must be an email address/);
+  await assert.rejects(run('marketing_create_email', { category: 'Newsletters', name: 'B', subject: 'S', body: 'x', from_address: 'nope' }), /must be an email address/);
 
   emails = {};
-  const none = await run('marketing_create_email', { name: 'C', subject: 'S', body: 'x' });
+  const none = await run('marketing_create_email', { category: 'Newsletters', name: 'C', subject: 'S', body: 'x' });
   assert.deepEqual([last(req, 'POST /api/emails/new').body.fromName, last(req, 'POST /api/emails/new').body.fromAddress], ['Jane Doe', undefined]);
   assert.match(none.sender_note, /default sender/);
 });
@@ -621,7 +749,7 @@ test('marketing_create_campaign builds an inactive chain from the segment throug
     'GET /api/emails/9': () => ({ email: { id: 9, name: 'Blast', emailType: 'list', isPublished: false } }),
     'POST /api/campaigns/new': ({ body }) => ({ campaign: { id: 4, name: body.name, isPublished: body.isPublished } }),
   });
-  const r = await run('marketing_create_campaign', { name: 'Spring', daily_limit: false, segment_id: 2, steps: [{ email_id: 5 }, { email_id: 6, wait_days: 3 }] });
+  const r = await run('marketing_create_campaign', { name: 'Spring', daily_limit: false, category: 'Partner outreach', segment_id: 2, steps: [{ email_id: 5 }, { email_id: 6, wait_days: 3 }] });
   assert.deepEqual([r.id, r.active, r.segment], [4, false, 'Spring list']);
   assert.deepEqual(r.steps.map((x) => x.email_active), [true, false]);
   const sent = last(req, 'POST /api/campaigns/new').body;
@@ -632,7 +760,7 @@ test('marketing_create_campaign builds an inactive chain from the segment throug
   assert.deepEqual(sent.canvasSettings.connections.map((c) => [c.sourceId, c.targetId, c.anchors.source]),
     [['lists', 'new1', 'leadsource'], ['new1', 'new2', 'bottom']]);
   assert.match(sent.description, /via Claude for Jane Doe/);
-  await assert.rejects(run('marketing_create_campaign', { name: 'X', daily_limit: false, segment_id: 2, steps: [{ email_id: 9 }] }), /template emails/);
+  await assert.rejects(run('marketing_create_campaign', { name: 'X', daily_limit: false, category: 'Partner outreach', segment_id: 2, steps: [{ email_id: 9 }] }), /template emails/);
 });
 
 test('marketing_add_campaign_followup adds a click decision and the follow-up, keeping the existing steps', async () => {
@@ -758,9 +886,13 @@ const CATEGORIES = () => ({ total: 4, categories: [
   { id: 5, title: 'Newsletters', bundle: 'email' },
   { id: 6, title: 'Everything', bundle: 'global' },
   { id: 7, title: 'Partner follow-ups', bundle: 'campaign' },
+  { id: 8, title: 'Lists', bundle: 'segment' },
+  { id: 10, title: 'Website forms', bundle: 'form' },
+  { id: 11, title: 'Guides', bundle: 'asset' },
+  { id: 12, title: 'Thank-you pages', bundle: 'page' },
 ] });
 
-test('campaign and email categories are set by name, from the right kind, and "none" clears one', async () => {
+test('campaign and email categories are set by name, from the right kind, and can\'t be left out', async () => {
   const { req, run } = setup({
     'GET /api/categories': CATEGORIES,
     'GET /api/segments/2': () => ({ list: { id: 2, name: 'Spring list' } }),
@@ -780,13 +912,15 @@ test('campaign and email categories are set by name, from the right kind, and "n
 
   let u = await run('marketing_update_campaign', { campaign_id: 4, category: 'everything' });
   assert.deepEqual(last(req, 'PATCH /api/campaigns/4/edit').body, { category: 6 });
-  u = await run('marketing_update_campaign', { campaign_id: 4, category: 'none', name: 'Spring v2' });
-  assert.deepEqual(last(req, 'PATCH /api/campaigns/4/edit').body, { name: 'Spring v2', category: null });
-  assert.equal(u.category, 'none');
+  await assert.rejects(run('marketing_update_campaign', { campaign_id: 4, category: 'none', name: 'Spring v2' }), /Give a campaign category.*marketing_create_category/);
+  u = await run('marketing_update_campaign', { campaign_id: 4, name: 'Spring v2' });
+  assert.deepEqual(last(req, 'PATCH /api/campaigns/4/edit').body, { name: 'Spring v2' });
   await run('marketing_update_campaign', { campaign_id: 4, description: 'Q2 push' });
   assert.match(last(req, 'PATCH /api/campaigns/4/edit').body.description, /^Q2 push\n\nvia Claude for Jane Doe/);
   await assert.rejects(run('marketing_update_campaign', { campaign_id: 4 }), /Say what to change/);
 
+  await assert.rejects(run('marketing_create_campaign', { name: 'X', daily_limit: false, segment_id: 2, steps: [{ email_id: 5 }] }), /Give the campaign a category/);
+  await assert.rejects(run('marketing_create_email', { name: 'News', subject: 'Hi', body: 'Hello', category: 'Partner outreach' }), /No email category called "Partner outreach"/);
   await run('marketing_create_email', { name: 'News', subject: 'Hi', body: 'Hello', category: 'newsletters' });
   assert.equal(last(req, 'POST /api/emails/new').body.category, 5);
   await run('marketing_update_email', { email_id: 5, category: 'Everything' });
@@ -817,8 +951,8 @@ test('daily limit: create asks for it, uses or makes the "Daily limit" category,
   const made = req.calls.filter((c) => c.key === 'POST /api/categories/new').length;
   await run('marketing_create_campaign', { name: 'Cold 2', daily_limit: true, segment_id: 2, steps: [{ email_id: 5 }] });
   assert.equal(req.calls.filter((c) => c.key === 'POST /api/categories/new').length, made, 'the category is made once');
-  const plain = await run('marketing_create_campaign', { name: 'Welcome', daily_limit: false, segment_id: 2, steps: [{ email_id: 5 }] });
-  assert.deepEqual([plain.daily_limit, last(req, 'POST /api/campaigns/new').body.category], [false, undefined]);
+  const plain = await run('marketing_create_campaign', { name: 'Welcome', daily_limit: false, category: 'Partner outreach', segment_id: 2, steps: [{ email_id: 5 }] });
+  assert.deepEqual([plain.daily_limit, last(req, 'POST /api/campaigns/new').body.category], [false, 4]);
 
   let s = await run('marketing_set_campaign_daily_limit', { campaign_id: 4, daily_limit: true });
   assert.deepEqual(last(req, 'PATCH /api/campaigns/4/edit').body, { category: 9 });
@@ -828,9 +962,10 @@ test('daily limit: create asks for it, uses or makes the "Daily limit" category,
   s = await run('marketing_set_campaign_daily_limit', { campaign_id: 4, daily_limit: true });
   assert.equal(s.changed, false);
   assert.equal(req.calls.filter((c) => c.key === 'PATCH /api/campaigns/4/edit').length, patches);
-  s = await run('marketing_set_campaign_daily_limit', { campaign_id: 4, daily_limit: false });
-  assert.deepEqual(last(req, 'PATCH /api/campaigns/4/edit').body, { category: null });
-  assert.deepEqual([s.changed, s.daily_limit, s.category], [true, false, 'none']);
+  await assert.rejects(run('marketing_set_campaign_daily_limit', { campaign_id: 4, daily_limit: false }), /Say which campaign category it moves to/);
+  s = await run('marketing_set_campaign_daily_limit', { campaign_id: 4, daily_limit: false, category: 'Partner outreach' });
+  assert.deepEqual(last(req, 'PATCH /api/campaigns/4/edit').body, { category: 4 });
+  assert.deepEqual([s.changed, s.daily_limit, s.category], [true, false, 'Partner outreach']);
   s = await run('marketing_set_campaign_daily_limit', { campaign_id: 4, daily_limit: false });
   assert.equal(s.changed, false);
   assert.equal((await run('marketing_list_campaigns')).campaigns[0].daily_limit, false);
@@ -1282,7 +1417,7 @@ test('campaign steps: a set date in the workspace time zone, or a wait held to h
     'GET /api/emails/6': () => ({ email: { id: 6, name: 'Follow-up', emailType: 'template' } }),
     'POST /api/campaigns/new': ({ body }) => ({ campaign: { id: 4, name: body.name, isPublished: false } }),
   }, ALL, TZ_ENV);
-  const r = await run('marketing_create_campaign', { name: 'Spring', daily_limit: false, segment_id: 2, steps: [
+  const r = await run('marketing_create_campaign', { name: 'Spring', daily_limit: false, category: 'Partner outreach', segment_id: 2, steps: [
     { email_id: 5, send_on: '2027-01-15 09:00' },
     { email_id: 6, wait_days: 2, between: '9:00-09:30', days: ['weekdays'] },
     { email_id: 6, send_on: '2027-07-15 09:00' },
@@ -1301,7 +1436,7 @@ test('campaign steps: a set date in the workspace time zone, or a wait held to h
   ]);
   assert.match(r.times_note, /America\/New_York, or in a contact's own time zone/);
 
-  const bad = (step, re) => assert.rejects(run('marketing_create_campaign', { name: 'X', daily_limit: false, segment_id: 2, steps: [step] }), re);
+  const bad = (step, re) => assert.rejects(run('marketing_create_campaign', { name: 'X', daily_limit: false, category: 'Partner outreach', segment_id: 2, steps: [step] }), re);
   await bad({ email_id: 5, send_on: '2020-01-01 09:00' }, /Step 1: send_on 2020-01-01 09:00 \(America\/New_York\) has already passed/);
   await bad({ email_id: 5, send_on: '2027-02-30 09:00' }, /real date and time/);
   await bad({ email_id: 5, send_on: '2027-03-14 02:30' }, /real date and time/);
@@ -1317,7 +1452,7 @@ test('campaign steps: a set date in the workspace time zone, or a wait held to h
     'GET /api/emails/5': () => ({ email: { id: 5, name: 'Intro', emailType: 'template' } }),
     'POST /api/campaigns/new': ({ body }) => ({ campaign: { id: 4, name: body.name, isPublished: false } }),
   });
-  await run2('marketing_create_campaign', { name: 'Y', daily_limit: false, segment_id: 2, steps: [{ email_id: 5, send_on: '2027-01-15 09:00', time_zone: 'Europe/London' }] });
+  await run2('marketing_create_campaign', { name: 'Y', daily_limit: false, category: 'Partner outreach', segment_id: 2, steps: [{ email_id: 5, send_on: '2027-01-15 09:00', time_zone: 'Europe/London' }] });
   assert.equal(last(r2, 'POST /api/campaigns/new').body.events[0].triggerDate, '2027-01-15 09:00');
 });
 
@@ -1406,17 +1541,17 @@ test('segment emails: saved unpublished for their segments, with a send time in 
     'GET /api/emails/8': () => ({ email: { id: 8, name: 'Intro', emailType: 'template', isPublished: false } }),
     'PATCH /api/emails/7/edit': ({ body }) => ({ email: { id: 7, name: 'News', emailType: 'list', isPublished: false, ...body } }),
   }, ALL, TZ_ENV);
-  const r = await run('marketing_create_email', { name: 'News', subject: 'December', body: 'Hi', segment_ids: [3], send_at: '2027-01-15 09:00' });
+  const r = await run('marketing_create_email', { category: 'Newsletters', name: 'News', subject: 'December', body: 'Hi', segment_ids: [3], send_at: '2027-01-15 09:00' });
   const sent = last(req, 'POST /api/emails/new').body;
   assert.deepEqual([sent.emailType, sent.isPublished, sent.lists, sent.publishUp], ['list', false, [3], '2027-01-15 14:00']);
   assert.deepEqual([r.type, r.segments, r.send_at, r.published], ['segment', ['Newsletter'], '2027-01-15 09:00 America/New_York', false]);
   assert.match(r.segment_note, /people added to them later/);
 
-  await run('marketing_create_email', { name: 'Now', subject: 'S', body: 'Hi', segment_ids: [3] });
+  await run('marketing_create_email', { category: 'Newsletters', name: 'Now', subject: 'S', body: 'Hi', segment_ids: [3] });
   assert.equal(last(req, 'POST /api/emails/new').body.publishUp, undefined);
-  await assert.rejects(run('marketing_create_email', { name: 'T', subject: 'S', body: 'Hi', send_at: '2027-01-15 09:00' }), /for segment emails/);
-  await assert.rejects(run('marketing_create_email', { name: 'T', subject: 'S', body: 'Hi', segment_ids: [4] }), /No segment with id 4/);
-  await assert.rejects(run('marketing_create_email', { name: 'T', subject: 'S', body: 'Hi', segment_ids: [3], send_at: '2026-01-01 09:00' }), /already passed/);
+  await assert.rejects(run('marketing_create_email', { category: 'Newsletters', name: 'T', subject: 'S', body: 'Hi', send_at: '2027-01-15 09:00' }), /for segment emails/);
+  await assert.rejects(run('marketing_create_email', { category: 'Newsletters', name: 'T', subject: 'S', body: 'Hi', segment_ids: [4] }), /No segment with id 4/);
+  await assert.rejects(run('marketing_create_email', { category: 'Newsletters', name: 'T', subject: 'S', body: 'Hi', segment_ids: [3], send_at: '2026-01-01 09:00' }), /already passed/);
 
   await run('marketing_update_email', { email_id: 7, send_at: '2027-03-01 08:30', time_zone: 'Europe/London' });
   assert.equal(last(req, 'PATCH /api/emails/7/edit').body.publishUp, '2027-03-01 08:30');
@@ -1530,9 +1665,9 @@ test('email tools give the HTML and flag a postal address that {unsubscribe_text
   assert.match(got.address_note, /PO Box 12, Springfield, IL 62701.*show twice/);
   assert.equal((await run('marketing_get_email', { email_id: 8 })).address_note, undefined);
 
-  const made = await run('marketing_create_email', { name: 'A', subject: 'S', body: 'Hi\n\nAcme, 1 Main St, Springfield, IL 62701', from_address: 'jane@acme.example' });
+  const made = await run('marketing_create_email', { category: 'Newsletters', name: 'A', subject: 'S', body: 'Hi\n\nAcme, 1 Main St, Springfield, IL 62701', from_address: 'jane@acme.example' });
   assert.match(made.address_note, /Springfield/);
-  const own = await run('marketing_create_email', { name: 'B', subject: 'S', body_html: '<p>Hi</p><p>PO Box 12 · <a href="{unsubscribe_url}">Unsubscribe</a></p>', from_address: 'jane@acme.example' });
+  const own = await run('marketing_create_email', { category: 'Newsletters', name: 'B', subject: 'S', body_html: '<p>Hi</p><p>PO Box 12 · <a href="{unsubscribe_url}">Unsubscribe</a></p>', from_address: 'jane@acme.example' });
   assert.equal(own.address_note, undefined);
 
   const fixed = await run('marketing_update_email', { email_id: 7, body_html: got.body_html.replace('PO Box 12, Springfield, IL 62701<br />', '') });
